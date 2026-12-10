@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f3fb">
+  <title>ML Essentials · PDF Chat</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/chat.js" defer></script>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand"><span class="brand-icon" aria-hidden="true">▤</span> ML Essentials</div>
+    <a class="api-link" href="/docs">API docs <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="layout">
+    <section class="chat" aria-label="Textbook chat">
+      <div class="chat-header"><h1>Ask the textbook</h1><p>Get answers with references to the source pages.</p></div>
+      <div id="transcript" class="transcript" aria-live="polite" aria-relevant="additions text">
+        <div class="welcome" id="welcome">
+          <span class="welcome-icon" aria-hidden="true">✦</span>
+          <h2>What would you like to look up?</h2>
+          <div class="samples" aria-label="Example questions">
+            <button type="button" class="sample"><span>Table</span>Which algorithms are slow to scale to big data?</button>
+            <button type="button" class="sample"><span>Figure</span>Income above 40k, debt ratio 0.5. Does the loan tree approve?</button>
+            <button type="button" class="sample"><span>Calculation</span>What is the predicted price for a 70 m² house aged 5 years?</button>
+          </div>
+        </div>
+      </div>
+      <form id="question-form" class="composer">
+        <label for="question">Your question</label>
+        <div class="input-row"><textarea id="question" name="question" rows="2" maxlength="1500" required placeholder="Ask about a concept, table, figure, or formula"></textarea><button id="send" class="send" type="submit">Send <span aria-hidden="true">↑</span></button></div>
+      </form>
+    </section>
+    <aside class="sidebar" aria-label="Source material">
+      <div class="book-cover" aria-hidden="true"><div class="book-lines"></div><div class="book-art">ML<span>✦</span></div></div>
+      <div class="book-details"><p class="eyebrow">Source textbook</p><h2>Machine Learning Essentials</h2><p>Theory, Algorithms, and Practice</p><dl><div><dt>PDF pages</dt><dd>48</dd></div><div><dt>Tables</dt><dd>15</dd></div><div><dt>Figures</dt><dd>18</dd></div></dl></div>
+    </aside>
+  </main>
+</body>
+</html>
