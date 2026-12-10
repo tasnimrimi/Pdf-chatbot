@@ -50,13 +50,21 @@ identify what you derived, and cite the passages supplying the premises. Standar
 arithmetic, probability rules, and limits may be used to connect those premises.
 If the answer requires facts or assumptions beyond the evidence, set source_ids to []
 and leave calculations empty.
-If asked for a formula or derivation, define its variables and put the final symbolic formula on a line
-with a blank line before and after it so it stands apart from the explanation.
-If asked to derive it, show the starting quantities, the relevant comparison or equation,
-and the algebra that gives the final formula. State assumptions when the result depends on
-them. State what the result implies under the condition in the question. Cite the section
-that supports the setup and identify a derived formula as a derivation,
-rather than implying the book prints it. Provide the symbolic result even if no numbers are given.
+For a multi-part question, answer every part. For a why question, explain the mechanism
+that links the facts in the cited passage to the conclusion. Respect the conditions in
+the question, including the difference between perfectly and strongly correlated features.
+For formulas and derivations, define the variables in answer. Put each key symbolic equation
+in its own derivation_steps entry, paired with a short explanation. Use plain notation such
+as dL/dp, p*(1-p), w^T, and grad_w(L). Do not use LaTeX delimiters.
+For derivations, show the starting quantities and the intermediate algebra. For a
+chain-rule derivation, show each derivative factor and how they combine or cancel before
+giving the final result. Keep the initial definitions consistent through the derivation,
+including a separate bias when present. State any assumptions and the conclusion under
+the question's conditions. Cite the passages supplying each part of the setup. Identify
+derived results as derivations rather than equations printed in the book. Provide a symbolic
+result even if no numbers are given. Use answer for the setup, and derivation_conclusion
+for what the final equation means under the question's conditions. Avoid repeating the
+equations in the prose. Leave both derivation fields empty for ordinary prose answers.
 For numeric calculations, put the substituted expression in calculations using + - * / **,
 parentheses, and abs, sqrt,
 exp, log or log2. Each expression must contain the numeric inputs, with no variables.
@@ -93,15 +101,22 @@ class Calculation(BaseModel):
     unit: str = Field(max_length=32)
 
 
+class DerivationStep(BaseModel):
+    explanation: str = Field(max_length=500)
+    equation: str = Field(min_length=1, max_length=300)
+
+
 class ModelAnswer(BaseModel):
     answer: str = Field(max_length=5000)
     source_ids: list[int] = Field(max_length=10)
     calculations: list[Calculation] = Field(max_length=8)
+    derivation_steps: list[DerivationStep] = Field(default_factory=list, max_length=14)
+    derivation_conclusion: str = Field(default='', max_length=700)
 
 
 RESPONSE_SCHEMA = {
     'type': 'object',
-    'required': ['answer', 'source_ids', 'calculations'],
+    'required': ['answer', 'source_ids', 'calculations', 'derivation_steps', 'derivation_conclusion'],
     'properties': {
         'answer': {'type': 'string'},
         'source_ids': {'type': 'array', 'items': {'type': 'integer'}},
@@ -109,6 +124,11 @@ RESPONSE_SCHEMA = {
             'type': 'object', 'required': ['label', 'expression', 'unit'],
             'properties': {name: {'type': 'string'} for name in ('label', 'expression', 'unit')},
         }},
+        'derivation_steps': {'type': 'array', 'items': {
+            'type': 'object', 'required': ['explanation', 'equation'],
+            'properties': {name: {'type': 'string'} for name in ('explanation', 'equation')},
+        }},
+        'derivation_conclusion': {'type': 'string'},
     },
 }
 
@@ -194,12 +214,23 @@ def assemble(result, chunks):
     if not result.answer.strip() or any(i < 1 or i > len(chunks) for i in result.source_ids):
         raise HTTPException(502, 'Gemini returned an incomplete answer or an invalid citation.')
     sources = []
-    for i in dict.fromkeys(result.source_ids):
-        c = chunks[i - 1]
+    selected = [chunks[i - 1] for i in dict.fromkeys(result.source_ids)]
+    for c in selected:
         source = Source(section=c.section, page=c.page, type=c.type, label=c.label)
         if source not in sources:
             sources.append(source)
+    for c in selected:
+        if c.supporting_source:
+            section, page, kind = c.supporting_source
+            if not any(source.section == section and source.page == page for source in sources):
+                sources.append(Source(section=section, page=page, type=kind, label=''))
     answer = result.answer.strip()
+    for step in result.derivation_steps:
+        if step.explanation.strip():
+            answer += '\n\n' + step.explanation.strip()
+        equation = ' '.join(step.equation.split()).removeprefix('Equation: ').strip()
+        if equation:
+            answer += f'\n\nEquation: {equation}'
     try:
         for item in result.calculations:
             value = calculate(item.expression)
@@ -208,6 +239,8 @@ def assemble(result, chunks):
             answer += f'\n\n{label}:\n{item.expression} = {value:,.8g}{suffix}'
     except (ArithmeticError, SyntaxError, ValueError) as exc:
         raise HTTPException(502, 'Gemini proposed a calculation that could not be evaluated safely.') from exc
+    if result.derivation_steps and result.derivation_conclusion.strip():
+        answer += '\n\n' + result.derivation_conclusion.strip()
     return Answer(answer=answer, sources=sources)
 
 

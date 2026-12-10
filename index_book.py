@@ -37,6 +37,7 @@ class Chunk:
     type: str
     label: str
     text: str
+    supporting_source: tuple[str, int, str] | None = None
 
 
 def join_wrap(parts):
@@ -157,8 +158,8 @@ def extract_book(path):
                 word_count += count
             if group:
                 chunks.append(Chunk(number, group_section, 'text', '', '\n\n'.join(group)))
-            for owner, formula in FORMULAS.get(number, []):
-                chunks.append(Chunk(number, owner, 'formula', '', formula))
+            for owner, formula, *support in FORMULAS.get(number, []):
+                chunks.append(Chunk(number, owner, 'formula', '', formula, support[0] if support else None))
     if figure_ids != FIGURES.keys() or table_pages != TABLES.keys():
         raise ValueError('Table/figure captions do not match the supplied edition.')
     return chunks
@@ -186,7 +187,10 @@ class BookIndex:
                 or not isinstance(self.data['idf'], dict)
                 or len(self.data['vectors']) != len(self.data['chunks'])):
             raise ValueError('Invalid index. Rebuild it with python index_book.py.')
-        self.chunks = [Chunk(**item) for item in self.data['chunks']]
+        self.chunks = []
+        for item in self.data['chunks']:
+            support = item.get('supporting_source')
+            self.chunks.append(Chunk(**{**item, 'supporting_source': tuple(support) if support else None}))
 
     def search(self, question, limit=10):
         query = vector(features(question), self.data['idf'])

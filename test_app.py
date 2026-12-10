@@ -120,6 +120,42 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.json()['sources'][0]['section'], '5.3 Measuring Classification Performance')
         self.assertEqual(response.json()['sources'][0]['page'], 26)
 
+    async def test_logistic_gradient_retrieves_sigmoid_and_loss(self):
+        def handler(request):
+            payload = json.loads(request.content)
+            prompt = json.loads(payload['contents'][0]['parts'][0]['text'])
+            sigmoid = next(p for p in prompt['passages']
+                           if p['page'] == 20 and 'sigmoid' in p['text'].lower())
+            derivation = next(p for p in prompt['passages']
+                              if p['page'] == 21 and 'dL/dp' in p['text'] and 'dL/db' in p['text'])
+            self.assertEqual(sigmoid['section'], '4.1 Logistic Regression')
+            result = {'answer': 'Apply the chain rule to the loss and sigmoid.',
+                      'source_ids': [derivation['id']], 'calculations': [],
+                      'derivation_conclusion': 'These are the unregularized gradients for one example.',
+                      'derivation_steps': [{'explanation': 'Differentiate the loss.', 'equation': 'dL/dp = (p-y)/(p*(1-p))'},
+                                           {'explanation': 'Differentiate the sigmoid.', 'equation': 'dp/dz = p*(1-p)'},
+                                           {'explanation': 'Apply the chain rule.', 'equation': 'grad_w(L) = (p-y)*x'},
+                                           {'explanation': 'Differentiate for the bias.', 'equation': 'dL/db = p-y'}]}
+            return httpx.Response(200, json={'candidates': [{'content': {
+                'parts': [{'text': json.dumps(result)}]}}]})
+
+        self.stub_provider(handler)
+        response = await self.client.post('/ask', json={
+            'question': 'Derive the logistic-regression gradient for one example.'})
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertIn('Equation: dL/db = p-y', result['answer'])
+        self.assertTrue(result['answer'].endswith('These are the unregularized gradients for one example.'))
+        self.assertEqual({source['page'] for source in result['sources']}, {20, 21})
+
+    async def test_ridge_question_retrieves_collinearity_explanation(self):
+        self.fixture(lambda p: p['page'] == 18 and 'linearly dependent columns' in p['text'],
+                     'OLS cannot uniquely identify the weights. Ridge favors a smaller-norm solution.')
+        response = await self.client.post('/ask', json={'question':
+            'A dataset has perfectly correlated features. Why can ordinary least-squares coefficients be unstable? How does ridge help?'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({source['page'] for source in response.json()['sources']}, {17, 18})
+
     async def test_missing_evidence(self):
         self.fixture(None, 'Unsupported claim from outside the book.')
         response = await self.client.post('/ask', json={'question': 'What accuracy does the neural networks chapter give for GPT-4 on CIFAR-10?'})

@@ -163,14 +163,26 @@ function turnElement(chat, turn, isLast) {
     const actions = document.createElement('div');
     actions.className = 'message-actions';
     if (turn.answer) {
-      actions.append(iconButton('copy', 'Copy answer', async () => {
+      let resetCopy;
+      const copyButton = iconButton('copy', 'Copy answer', async () => {
         try {
           await navigator.clipboard.writeText(turn.answer);
-          notify('Answer copied.');
+          clearTimeout(resetCopy);
+          copyButton.replaceChildren(icon('check'));
+          copyButton.classList.add('copied');
+          copyButton.setAttribute('aria-label', 'Copied');
+          copyButton.removeAttribute('title');
+          resetCopy = setTimeout(() => {
+            copyButton.replaceChildren(icon('copy'));
+            copyButton.classList.remove('copied');
+            copyButton.setAttribute('aria-label', 'Copy answer');
+            copyButton.title = 'Copy answer';
+          }, 1800);
         } catch {
           notify('Copy unavailable. You can select the answer text.');
         }
-      }));
+      });
+      actions.append(copyButton);
     }
     if (isLast && !requests.has(chat.id)) {
       actions.append(iconButton('retry', turn.answer ? 'Regenerate answer' : 'Retry question',
@@ -234,7 +246,6 @@ async function requestAnswer(chat, turn) {
     }
     turn.answer = result.answer;
     turn.sources = result.sources;
-    if (store.active === chat.id) notify('Answer ready.');
   } catch (error) {
     const message = error.name === 'AbortError' ? 'Response stopped.' :
       (error.message || 'Could not reach the chatbot.');

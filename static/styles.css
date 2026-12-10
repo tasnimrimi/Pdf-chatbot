@@ -269,6 +269,7 @@ button svg, a svg, .brand-mark svg, .hero-mark svg, .suggestion-icon svg,
 .sources svg { width: 13px; height: 13px; }
 .message-actions { display: flex; margin: 7px 0 0 -5px; gap: 1px; }
 .message-actions .icon-button { width: 35px; height: 35px; }
+.message-actions .copied { color: var(--primary); background: var(--primary-soft); }
 .message-actions svg { width: 16px; height: 16px; }
 
 .composer-area { width: min(760px, 100% - 40px); margin: 0 auto; padding: 8px 0 14px; }

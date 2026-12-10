@@ -10,15 +10,20 @@ function mathNode(tag, ...children) {
 
 // Display the same restricted arithmetic syntax that Python validates and
 // evaluates. This parser builds DOM nodes only and never evaluates expressions.
-function mathExpression(expression) {
+function mathExpression(expression, symbolic = false) {
   const compact = expression.replace(/\s+/g, '');
   if (!compact || compact.length > 240) return null;
   const number = /^(?:\d*\.?\d+|\d+\.)(?:e[+-]?\d+)?$/i;
-  const tokens = compact.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z][a-z0-9]*|\*\*|[+\-*/()]/gi) || [];
+  const tokens = compact.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-zσ][a-z_0-9]*|\*\*|[+\-−*/()^·×]/gi) || [];
   if (tokens.join('') !== compact) return null;
 
   let position = 0;
   const operator = value => mathNode('mo', {'-': '−', '*': '×'}[value] || value);
+  function variable(token) {
+    const [name, subscript] = token.split('_');
+    const base = mathNode('mi', name === 'grad' ? '∇' : /^d[a-z]$/i.test(name) ? '∂' + name[1] : name);
+    return subscript ? mathNode('msub', base, mathNode('mi', subscript)) : base;
+  }
   function take(value) {
     if (tokens[position] !== value) return false;
     position++;
@@ -35,26 +40,29 @@ function mathExpression(expression) {
     if (token === '(') return mathNode('mrow', operator('('), group(), operator(')'));
     position++;
     if (number.test(token || '')) return mathNode('mn', token);
-    if (!['abs', 'sqrt', 'exp', 'log', 'log2'].includes(token)) {
-      throw new Error('Unexpected expression token');
+    if (symbolic && /^[a-zσ][a-z_0-9]*$/i.test(token || '')) {
+      if (tokens[position] !== '(') return variable(token);
+      if (/^grad_[a-z]+$/i.test(token)) return mathNode('mrow', variable(token), group());
     }
+    if (!['abs', 'sqrt', 'exp', 'log', 'log2'].includes(token) &&
+        !(symbolic && ['ln', 'sigmoid', 'σ'].includes(token))) throw new Error('Unexpected expression token');
     const content = group();
     if (token === 'sqrt') return mathNode('msqrt', content);
     if (token === 'abs') return mathNode('mrow', operator('|'), content, operator('|'));
-    const name = mathNode('mi', token === 'log2' ? 'log' : token);
+    const name = mathNode('mi', token === 'log2' ? 'log' : token === 'sigmoid' ? 'σ' : token);
     name.setAttribute('mathvariant', 'normal');
     const fn = token === 'log2' ? mathNode('msub', name, mathNode('mn', '2')) : name;
     return mathNode('mrow', fn, operator('('), content, operator(')'));
   }
   function factor() {
     if (take('+')) return mathNode('mrow', operator('+'), factor());
-    if (take('-')) return mathNode('mrow', operator('-'), factor());
+    if (take('-') || take('−')) return mathNode('mrow', operator('-'), factor());
     const left = atom();
-    return take('**') ? mathNode('msup', left, factor()) : left;
+    return take('**') || (symbolic && take('^')) ? mathNode('msup', left, factor()) : left;
   }
   function product() {
     let left = factor();
-    while (tokens[position] === '*' || tokens[position] === '/') {
+    while (['*', '/', '·', '×'].includes(tokens[position])) {
       const op = tokens[position++];
       const right = factor();
       left = op === '/' ? mathNode('mfrac', left, right) :
@@ -64,7 +72,7 @@ function mathExpression(expression) {
   }
   function sum() {
     let left = product();
-    while (tokens[position] === '+' || tokens[position] === '-') {
+    while (['+', '-', '−'].includes(tokens[position])) {
       const op = tokens[position++];
       left = mathNode('mrow', left, operator(op), product());
     }
@@ -76,6 +84,28 @@ function mathExpression(expression) {
   } catch {
     return null;
   }
+}
+
+function symbolicEquation(line) {
+  const text = line.slice('Equation:'.length).trim();
+  const parts = text.split(/\s*(<=|>=|=|≤|≥|<|>|,)\s*/);
+  const math = mathNode('math');
+  math.setAttribute('display', 'block');
+  let rendered = parts.length > 1;
+  for (let i = 0; rendered && i < parts.length; i++) {
+    const node = i % 2 ? mathNode('mo', {'<=': '≤', '>=': '≥'}[parts[i]] || parts[i]) :
+      mathExpression(parts[i], true);
+    if (node) math.append(node);
+    else rendered = false;
+  }
+  const body = document.createElement('div');
+  body.className = 'calculation-body symbolic-equation';
+  if (rendered && 'MathMLElement' in window) body.append(math);
+  else {
+    body.classList.add('calculation-fallback');
+    body.textContent = text;
+  }
+  return body;
 }
 
 function calculationLine(line) {
@@ -152,6 +182,13 @@ function formatAnswer(text) {
     if (!line) {
       flushParagraph();
       list = null;
+      continue;
+    }
+
+    if (/^Equation:\s*\S/i.test(line)) {
+      flushParagraph();
+      list = null;
+      body.append(symbolicEquation(line));
       continue;
     }
 
