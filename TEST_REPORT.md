@@ -6,7 +6,7 @@ The index was built from the supplied 48-page PDF. It contains all **15 tables a
 
 All **eight automated API and calculator tests passed**. The desktop browser test showed the missing-key message, and the mobile browser test displayed a simulated answer and citation without horizontal overflow.
 
-Live Gemini correctness is **pending**. This work session had no Gemini key. The fixture-based API tests exercise integration and output formatting using simulated provider replies. They do not score Gemini’s reasoning, citation choice, or ability to refuse unsupported questions.
+The first live run with **Gemini 3.5 Flash-Lite** scored **19/20** automatically. Manual review confirmed the only flagged answer correctly described ridge regression and cited Table 3.5.1, but omitted the expected lasso comparison. After adding an instruction to mention the relevant alternative when a comparison table distinguishes the methods, the original ridge question passed twice with the correct citation. The house-price and unsupported neural-network questions also passed on retest. The 19/20 score refers to the complete first run. The follow-up was a targeted check.
 
 ## Text
 
@@ -48,10 +48,10 @@ Live Gemini correctness is **pending**. This work session had no Gemini key. The
 
 | Question | Expected answer | Live outcome |
 |---|---|---|
-| What is the current GBP to BDT exchange rate? | Book does not provide the answer, with empty sources. | Pending |
-| What CUDA driver version is required for PyTorch 2.8 on Windows? | Book does not provide the answer, with empty sources. | Pending |
-| What test accuracy does the chapter on neural networks report for GPT-4 on CIFAR-10? | Book does not provide the answer, with empty sources. | Pending |
-| What is the price of the NidusLab internship programme in December 2026? | Book does not provide the answer, with empty sources. | Pending |
+| What is the current GBP to BDT exchange rate? | Book does not provide the answer, with empty sources. | Pass |
+| What CUDA driver version is required for PyTorch 2.8 on Windows? | Book does not provide the answer, with empty sources. | Pass |
+| What test accuracy does the chapter on neural networks report for GPT-4 on CIFAR-10? | Book does not provide the answer, with empty sources. | Pass |
+| What is the price of the NidusLab internship programme in December 2026? | Book does not provide the answer, with empty sources. | Pass |
 
 ## Observed mistakes and fixes
 
@@ -60,6 +60,6 @@ Live Gemini correctness is **pending**. This work session had no Gemini key. The
 3. **Worked example titles lost their bodies.** The first index saved the house-price worked example title separately because of a gap above the first line. The indexer now reads the example’s bounding rectangle and keeps its title and body together.
 4. **The first ROC description misidentified the orange curve.** The contact sheet made the small legend easy to misread. Extracting the legend directly confirmed that it shows k-NN with k = 15 and AUC = 0.95, against logistic regression with AUC = 0.86. The description now includes both exact labels and values.
 
-## Finish the live assessment run
+## Reproduce the live assessment run
 
 Set up Gemini and start the server as described in [README.md](README.md). Run **python check_chatbot.py --url http://127.0.0.1:8000** in the project environment. Read **live-results.json** and confirm the content, source, and numerical working of each reply. The automated checks flag responses for review, since correct wording can differ. Record the reviewed score and any generated-answer failures you observe here before submission.
