@@ -3,39 +3,104 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f3fb">
-  <title>ML Essentials · PDF Chat</title>
+  <meta name="theme-color" content="#fcfaf5">
+  <title>ML Essentials · Textbook chat</title>
+  <link rel="icon" href="/static/book.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/chat.js" defer></script>
 </head>
 <body>
-  <header class="top-bar">
-    <div class="brand"><span class="brand-icon" aria-hidden="true">▤</span> ML Essentials</div>
-    <a class="api-link" href="/docs">API docs <span aria-hidden="true">↗</span></a>
-  </header>
-  <main class="layout">
-    <section class="chat" aria-label="Textbook chat">
-      <div class="chat-header"><h1>Ask the textbook</h1><p>Get answers with references to the source pages.</p></div>
-      <div id="transcript" class="transcript" aria-live="polite" aria-relevant="additions text">
-        <div class="welcome" id="welcome">
-          <span class="welcome-icon" aria-hidden="true">✦</span>
-          <h2>What would you like to look up?</h2>
-          <div class="samples" aria-label="Example questions">
-            <button type="button" class="sample"><span>Table</span>Which algorithms are slow to scale to big data?</button>
-            <button type="button" class="sample"><span>Figure</span>Income above 40k, debt ratio 0.5. Does the loan tree approve?</button>
-            <button type="button" class="sample"><span>Calculation</span>What is the predicted price for a 70 m² house aged 5 years?</button>
-          </div>
-        </div>
+  <svg class="symbols" width="0" height="0" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="5.8"/><path d="m15 15 4.5 4.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M6 18 3.5 20V6a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z"/><path d="M8 9h8m-8 4h5"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v14"/><path d="M6 9h3m6 0h3"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M7 17 17 7M7 7h10v10"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16m-16 4h16m-10-4v9"/></symbol>
+    <symbol id="i-figure" viewBox="0 0 24 24"><path d="M5 4v15h15M9 14l3-4 3 2 4-6"/></symbol>
+    <symbol id="i-calc" viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 7h6m-6 5h1m4 0h1m-6 4h1m4 0h1"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14A8.4 8.4 0 0 1 10 4a8 8 0 1 0 10 10Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19m0-14-1.5 1.5m-11 11L5 19"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-rename" viewBox="0 0 24 24"><path d="m5 16-1 4 4-1 11-11-3-3Zm9-9 3 3"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7m1-12v5h-5"/></symbol>
+  </svg>
+  <button id="scrim" class="scrim" type="button" aria-label="Close navigation" hidden></button>
+  <aside class="sidebar" id="sidebar" aria-label="Chat navigation">
+    <div class="brand-row">
+      <div class="brand"><span class="brand-mark"><svg><use href="#i-book"/></svg></span>
+        <div><strong>ML Essentials</strong><span>Textbook chat</span></div>
       </div>
-      <form id="question-form" class="composer">
-        <label for="question">Your question</label>
-        <div class="input-row"><textarea id="question" name="question" rows="2" maxlength="1500" required placeholder="Ask about a concept, table, figure, or formula"></textarea><button id="send" class="send" type="submit">Send <span aria-hidden="true">↑</span></button></div>
+      <button id="close-sidebar" class="icon-button" type="button" aria-label="Hide sidebar" title="Hide sidebar"><svg><use href="#i-panel"/></svg></button>
+    </div>
+    <button id="new-chat" class="new-chat" type="button"><svg><use href="#i-plus"/></svg>New chat</button>
+    <div class="history-heading"><h2>Your chats</h2>
+      <button id="search-toggle" class="icon-button" type="button" aria-label="Search chats" title="Search chats (Ctrl+K)" aria-expanded="false"><svg><use href="#i-search"/></svg></button>
+    </div>
+    <div id="search-box" class="search-box" hidden>
+      <svg><use href="#i-search"/></svg><input id="history-search" placeholder="Search chats" type="search" autocomplete="off" aria-label="Search chats">
+    </div>
+    <nav id="history-list" class="history-list" aria-label="Chat history"></nav>
+    <div class="sidebar-footer">
+      <a href="/docs"><svg><use href="#i-code"/></svg>API docs<svg class="trailing"><use href="#i-external"/></svg></a>
+      <button id="theme" type="button"><svg><use id="theme-icon" href="#i-moon"/></svg><span id="theme-label">Dark mode</span></button>
+    </div>
+  </aside>
+  <main class="main">
+    <header class="top-bar">
+      <div class="top-title">
+        <button id="open-sidebar" class="icon-button open-sidebar" type="button" aria-label="Show sidebar" title="Show sidebar" aria-controls="sidebar"><svg><use href="#i-panel"/></svg></button>
+        <span id="active-title">New chat</span>
+      </div>
+      <div class="top-actions">
+        <a class="book-link" href="/textbook" target="_blank" rel="noopener"><svg><use href="#i-book"/></svg><span>Textbook</span><svg class="external"><use href="#i-external"/></svg></a>
+        <button id="chat-options" class="icon-button" type="button" title="Chat options" aria-label="Chat options" aria-haspopup="dialog" hidden><svg><use href="#i-more"/></svg></button>
+      </div>
+    </header>
+    <div class="conversation" id="conversation">
+      <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+        <div class="hero-mark" aria-hidden="true"><svg><use href="#i-book"/></svg></div>
+        <h1 id="welcome-title">Ask the textbook.</h1>
+        <p>Explore Machine Learning Essentials. Answers come with page references so you can check the source.</p>
+        <div class="suggestions" aria-label="Suggested questions">
+          <button class="suggestion" type="button" data-question="Which algorithms are slow to scale to big data?"><span class="suggestion-icon sage"><svg><use href="#i-table"/></svg></span><span><strong>Compare algorithms</strong><small>Which ones are slow to scale?</small></span><svg class="suggestion-arrow"><use href="#i-external"/></svg></button>
+          <button class="suggestion" type="button" data-question="Income above 40k, debt ratio 0.5. Does the loan tree approve?"><span class="suggestion-icon clay"><svg><use href="#i-figure"/></svg></span><span><strong>Read a figure</strong><small>Follow the loan decision tree</small></span><svg class="suggestion-arrow"><use href="#i-external"/></svg></button>
+          <button class="suggestion" type="button" data-question="What is the predicted price for a 70 m² house aged 5 years?"><span class="suggestion-icon gold"><svg><use href="#i-calc"/></svg></span><span><strong>Work through an example</strong><small>Calculate a predicted house price</small></span><svg class="suggestion-arrow"><use href="#i-external"/></svg></button>
+          <button class="suggestion" type="button" data-question="How does the textbook define generalisation?"><span class="suggestion-icon lavender"><svg><use href="#i-book"/></svg></span><span><strong>Look up a concept</strong><small>What does generalisation mean?</small></span><svg class="suggestion-arrow"><use href="#i-external"/></svg></button>
+        </div>
+      </section>
+      <section id="transcript" class="transcript" aria-label="Messages" hidden></section>
+    </div>
+    <div class="composer-area">
+      <form id="question-form" class="composer" autocomplete="off">
+        <label for="question" class="visually-hidden">Your question</label>
+        <textarea id="question" rows="1" maxlength="1500" required placeholder="Ask about the textbook"></textarea>
+        <button id="send" class="send" type="submit" aria-label="Send question" title="Send question" disabled><svg><use href="#i-arrow"/></svg></button>
+        <button id="stop" class="send" type="button" aria-label="Stop response" title="Stop response" hidden><svg><use href="#i-stop"/></svg></button>
       </form>
-    </section>
-    <aside class="sidebar" aria-label="Source material">
-      <div class="book-cover" aria-hidden="true"><div class="book-lines"></div><div class="book-art">ML<span>✦</span></div></div>
-      <div class="book-details"><p class="eyebrow">Source textbook</p><h2>Machine Learning Essentials</h2><p>Theory, Algorithms, and Practice</p><dl><div><dt>PDF pages</dt><dd>48</dd></div><div><dt>Tables</dt><dd>15</dd></div><div><dt>Figures</dt><dd>18</dd></div></dl></div>
-    </aside>
+      <p class="composer-note">Chats are saved in this browser. Check important details against the PDF.</p>
+    </div>
   </main>
+  <dialog id="actions-dialog" aria-labelledby="actions-title">
+    <form id="actions-form">
+      <h2 id="actions-title">Chat settings</h2>
+      <label for="rename-input">Chat name</label>
+      <input id="rename-input" maxlength="80" required>
+      <p id="delete-warning" hidden>This chat will be removed from this browser.</p>
+      <div class="dialog-actions">
+        <button id="delete-chat" type="button" class="danger"><svg><use href="#i-delete"/></svg>Delete chat</button>
+        <button id="cancel-actions" type="button" class="secondary">Cancel</button>
+        <button id="save-chat" type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="notice" class="notice" role="status"></div>
 </body>
 </html>

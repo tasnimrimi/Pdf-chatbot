@@ -29,6 +29,10 @@ Open [the chatbot](http://127.0.0.1:8000/) or [Swagger UI](http://127.0.0.1:8000
 
 The response has **answer** and **sources**. Each source contains **section**, **page**, **type**, and **label**. Page numbers are the PDF viewer’s 1-based numbers. An unsupported question returns an empty sources list. Invalid input is 422, a missing index or key is 503, provider quota errors are 429, and invalid provider responses are 502.
 
+Use **New chat** to start a separate conversation. The sidebar lets you open, search, rename, and delete chats. History stays in the current browser and is cleared if you clear site data. Citations open the corresponding PDF page. **Enter** sends and **Shift+Enter** starts a new line. You can copy or regenerate an answer, stop waiting for an in-flight reply, and switch themes.
+
+The browser includes up to two previous questions when you ask a follow-up. Gemini uses them to resolve references and uses only retrieved textbook passages as evidence. API clients can still send only **question**. The optional **history** field takes a list of up to two strings.
+
 Run the checks from a second PowerShell window in the project folder:
 
     .\.venv\Scripts\python.exe -m unittest -v

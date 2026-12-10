@@ -96,5 +96,31 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 503)
 
     async def test_ui_is_served(self):
-        for path in ('/', '/docs', '/static/styles.css', '/static/chat.js'):
+        for path in ('/', '/docs', '/static/styles.css', '/static/chat.js', '/static/book.svg'):
             self.assertEqual((await self.client.get(path)).status_code, 200)
+
+    async def test_chat_page_uses_versioned_assets(self):
+        page = await self.client.get('/')
+        self.assertEqual(page.headers['cache-control'], 'no-cache')
+        for name in ('styles.css', 'chat.js', 'book.svg'):
+            self.assertRegex(page.text, rf'/static/{name}\?v=[0-9a-f]{{16}}"')
+
+    async def test_follow_up_retrieves_previous_topic(self):
+        previous = 'Which algorithms are slow to scale to big data?'
+
+        def handler(request):
+            prompt = json.loads(json.loads(request.content)['contents'][0]['parts'][0]['text'])
+            self.assertEqual(prompt['previous_questions'], [previous])
+            self.assertEqual(prompt['question'], 'Why?')
+            table = next(p for p in prompt['passages'] if p['label'] == 'Table A.1.1')
+            result = {'answer': 'They are marked slow in the table.',
+                      'source_ids': [table['id']], 'calculations': []}
+            return httpx.Response(200, json={'candidates': [{'content': {
+                'parts': [{'text': json.dumps(result)}]}}]})
+
+        self.stub_provider(handler)
+        response = await self.client.post('/ask', json={'question': 'Why?', 'history': [previous]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['sources'][0]['label'], 'Table A.1.1')
+        invalid = await self.client.post('/ask', json={'question': 'Why?', 'history': ['a', 'b', 'c']})
+        self.assertEqual(invalid.status_code, 422)
