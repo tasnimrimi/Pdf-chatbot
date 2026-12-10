@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$title · PDF page $page</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; color: #22282b; background: #f4f3ec; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    header { position: sticky; top: 0; z-index: 2; background: #fffdf5; border-bottom: 1px solid #dad7c8; }
+    .toolbar { max-width: 960px; margin: auto; padding: 12px 18px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .toolbar p, h1 { margin: 0; }
+    h1 { font-size: clamp(1.1rem, 4vw, 1.5rem); }
+    .toolbar p, .note { color: #525b53; font-size: .9rem; }
+    .toolbar a { padding: 10px 15px; color: #213d35; background: #dfe9db; border-radius: 24px; text-decoration: none; font-weight: 650; white-space: nowrap; }
+    a:focus-visible, summary:focus-visible { outline: 2px solid #365b52; outline-offset: 3px; }
+    main { width: min(900px, 100% - 24px); margin: 12px auto 30px; }
+    .note { margin: 0 0 10px; }
+    figure { position: relative; margin: 0; background: white; box-shadow: 0 5px 20px #2b302322; }
+    figure img { display: block; width: 100%; height: auto; }
+    .highlight { position: absolute; background: #ffd8414d; border: 2px solid #a9700c; border-radius: 4px; pointer-events: none; scroll-margin-top: 25vh; }
+    .excerpt { margin-top: 1rem; padding: .75rem 1rem; border-radius: 14px; background: #fffdf5; }
+    summary { cursor: pointer; }
+    .excerpt p { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="toolbar">
+      <div><h1>$title</h1><p>PDF page $page <span>$section</span></p></div>
+      <a href="$pdf">Open full PDF ↗</a>
+    </div>
+  </header>
+  <main>
+    <p class="note">$note</p>
+    <figure>
+      <img src="$image" width="$width" height="$height" alt="Original textbook PDF page $page">
+      $highlights
+    </figure>
+    $excerpt
+  </main>
+</body>
+</html>

@@ -124,7 +124,9 @@ function sourceLinks(sources) {
   for (const source of sources) {
     const row = document.createElement('li');
     const link = document.createElement('a');
-    link.href = '/textbook#page=' + encodeURIComponent(source.page);
+    const params = new URLSearchParams({kind: source.type, section: source.section, label: source.label});
+    if (source.regions?.length) params.set('regions', source.regions.join(','));
+    link.href = '/source/' + encodeURIComponent(source.page) + '?' + params + '#evidence';
     link.target = '_blank';
     link.rel = 'noopener';
     link.title = source.section;
@@ -286,7 +288,15 @@ async function requestAnswer(chat, turn) {
       throw Object.assign(new Error('The chatbot returned an unreadable answer.'), {status: 502});
     }
     turn.answer = result.answer;
-    turn.sources = result.sources;
+    let regions = [];
+    try {
+      regions = JSON.parse(response.headers.get('X-Source-Regions') || '[]');
+    } catch {
+      // Older servers and saved citations still resolve from page and section.
+    }
+    turn.sources = result.sources.map((source, i) => ({
+      ...source, regions: Array.isArray(regions?.[i]) ? regions[i] : [],
+    }));
   } catch (error) {
     const message = error.name === 'AbortError' ? 'Response stopped.' :
       (error.message || 'Could not reach the chatbot.');

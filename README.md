@@ -29,7 +29,7 @@ Open [the chatbot](http://127.0.0.1:8000/) or [Swagger UI](http://127.0.0.1:8000
 
 The response has **answer** and **sources**. Each source contains **section**, **page**, **type**, and **label**. Page numbers are the PDF viewer’s 1-based numbers. An unsupported question returns an empty sources list. Invalid input is 422, a missing index or key is 503, provider quota errors are 429, and invalid provider responses are 502.
 
-Use **New chat** to start a separate conversation. The sidebar lets you open, search, rename, and delete chats. History stays in the current browser and is cleared if you clear site data. Citations open the corresponding PDF page. **Enter** sends and **Shift+Enter** starts a new line. You can copy or regenerate an answer, stop waiting for an in-flight reply, and switch themes.
+Use **New chat** to start a separate conversation. The sidebar lets you open, search, rename, and delete chats. History stays in the current browser and is cleared if you clear site data. Citations open a preview of the original PDF page with the cited passage, table, or figure highlighted where coordinates are available. Select **Open full PDF** in the preview to see the original file. If you have an older index without coordinates, rebuild it with **index_book.py** and restart. **Enter** sends and **Shift+Enter** starts a new line. You can copy or regenerate an answer, stop waiting for an in-flight reply, and switch themes.
 
 Temporary Gemini server errors are retried once automatically. If a request still fails, the chat explains what to try and shows a **Retry** button under the original question. Quota errors require waiting for quota to become available.
 

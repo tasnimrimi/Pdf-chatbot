@@ -74,6 +74,18 @@ class ApiTests(IsolatedAsyncioTestCase):
             '| Algorithm | Scales to big data |\n| --- | --- |\n'
             '| k-nearest neighbours | slow |\n| Kernel SVM | slow |', 'sources': [
             {'section': 'A.1 Algorithm Selection Guide', 'page': 47, 'type': 'table', 'label': 'Table A.1.1'}]})
+        regions, = json.loads(response.headers['X-Source-Regions'])
+        self.assertTrue(regions)
+        preview = await self.client.get('/source/47', params={
+            'kind': 'table', 'section': 'A.1 Algorithm Selection Guide',
+            'label': 'Table A.1.1', 'regions': ','.join(regions),
+        })
+        self.assertEqual(preview.status_code, 200)
+        self.assertIn('id="evidence"', preview.text)
+        self.assertIn('href="/textbook#page=47"', preview.text)
+        image = await self.client.get('/source-page/47.png')
+        self.assertEqual(image.status_code, 200)
+        self.assertEqual(image.headers['content-type'], 'image/png')
 
     async def test_table_answer_puts_context_after_the_cells(self):
         self.fixture(lambda p: p['label'] == 'Table 3.5.1', 'Lasso can set weights exactly to zero.')
@@ -107,6 +119,8 @@ class ApiTests(IsolatedAsyncioTestCase):
         response = await self.client.post('/ask', json={'question': 'Income above 40k, debt ratio 0.5. Does the loan tree approve?'})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['sources'][0]['page'], 33)
+        preview = await self.client.get('/source/33', params={'kind': 'figure', 'label': 'Figure 7.1.1'})
+        self.assertEqual(preview.text.count('class="highlight"'), 1)
 
     async def test_model_calculation(self):
         self.fixture(lambda p: p['type'] == 'formula' and p['page'] == 16, 'Use the fitted house-price model.',

@@ -14,7 +14,7 @@ import re
 from typing import Annotated, Literal
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,6 +22,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from index_book import BookIndex, INDEX, PDF, ROOT
+from source_preview import router as source_router
 
 NO_ANSWER = 'The book does not provide an answer to that question.'
 DEFAULT_MODEL = 'gemini-4-hydrogen'
@@ -373,6 +374,7 @@ async def lifespan(app):
 
 app = FastAPI(title='ML Essentials PDF Chat', lifespan=lifespan, docs_url=None)
 app.mount('/static', StaticFiles(directory=ROOT / 'static'), name='static')
+app.include_router(source_router)
 
 
 @app.get('/', include_in_schema=False)
@@ -434,7 +436,7 @@ def textbook():
 
 
 @app.post('/ask', response_model=Answer)
-async def ask(payload: Question, request: Request):
+async def ask(payload: Question, request: Request, response: Response):
     question = payload.question.strip()
     if not question:
         raise HTTPException(422, 'Enter a non-empty question.')
@@ -452,4 +454,13 @@ async def ask(payload: Question, request: Request):
     if not chunks:
         return Answer(answer=NO_ANSWER, sources=[])
     result = await ask_model(request.app.state.client, question, chunks, history)
-    return assemble(result, chunks, question)
+    answer = assemble(result, chunks, question)
+    selected = [chunks[i - 1] for i in result.source_ids] if answer.sources else []
+    # Keep the public JSON schema unchanged. The UI uses this optional header
+    # to distinguish passages that share the same page and section citation.
+    regions = [[chunk.region_id for chunk in selected if chunk.bounds
+                and (chunk.page, chunk.section, chunk.type, chunk.label)
+                == (source.page, source.section, source.type, source.label)]
+               for source in answer.sources]
+    response.headers['X-Source-Regions'] = json.dumps(regions, separators=(',', ':'))
+    return answer

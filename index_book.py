@@ -38,6 +38,26 @@ class Chunk:
     label: str
     text: str
     supporting_source: tuple[str, int, str] | None = None
+    bounds: tuple[tuple[float, float, float, float], ...] = ()
+
+    @property
+    def region_id(self):
+        key = f'{self.page}\0{self.section}\0{self.type}\0{self.label}\0{self.text}'
+        return hashlib.blake2s(key.encode('utf-8'), digest_size=8).hexdigest()
+
+
+def page_bounds(page, left, top, right, bottom):
+    """Return (left, top, right, bottom) as fractions of the PDF page."""
+    x0, y0, _, _ = page.bbox
+    return tuple(round(min(1, max(0, value)), 6) for value in (
+        (left - x0) / page.width, (top - y0) / page.height,
+        (right - x0) / page.width, (bottom - y0) / page.height,
+    ))
+
+
+def text_bounds(page, lines):
+    return page_bounds(page, min(line['x0'] for line in lines) - 2, lines[0]['top'] - 2,
+                       max(line['x1'] for line in lines) + 2, lines[-1]['bottom'] + 2)
 
 
 def join_wrap(parts):
@@ -80,12 +100,14 @@ def extract_book(path):
         if len(book.pages) != 48:
             raise ValueError('Expected the 48-page Machine Learning Essentials PDF.')
         for number, page in enumerate(book.pages, 1):
+            page_start = len(chunks)
             section = CHAPTERS.get(number, section)
             lines = page.extract_text_lines(x_tolerance=1)
             if not lines:
                 raise ValueError(f'PDF page {number} has no extractable text.')
             if number < 5:
-                chunks.append(Chunk(number, section, 'text', '', '\n'.join(l['text'] for l in lines)))
+                chunks.append(Chunk(number, section, 'text', '', '\n'.join(l['text'] for l in lines),
+                                    bounds=(text_bounds(page, lines),)))
                 continue
             sections = []
             for line in lines:
@@ -103,10 +125,12 @@ def extract_book(path):
                 if line['text'].startswith('Worked Example:'):
                     boxes = [r for r in page.rects if r['top'] <= line['top'] < r['top'] + 6 and r['height'] > 20]
                     if boxes:
-                        bottom = max(r['bottom'] for r in boxes)
+                        box = max(boxes, key=lambda r: r['bottom'])
+                        bottom = box['bottom']
                         example = join_wrap([l['text'] for l in lines[i:] if l['top'] < bottom])
                         excluded.append((line['top'], bottom))
-                        chunks.append(Chunk(number, sections[i], 'text', '', example))
+                        bounds = page_bounds(page, box['x0'], box['top'], box['x1'], bottom)
+                        chunks.append(Chunk(number, sections[i], 'text', '', example, bounds=(bounds,)))
                 match = CAPTION.match(line['text'])
                 if not match:
                     continue
@@ -115,14 +139,25 @@ def extract_book(path):
                 if kind == 'Figure' and label in FIGURES:
                     top, count, description = FIGURES[label]
                     caption = join_wrap([caption] + [l['text'] for l in lines[i+1:i+count]])
-                    excluded.append((top, lines[i+count-1]['bottom']))
-                    chunks.append(Chunk(number, owner, 'figure', f'Figure {label}', f'{caption}\n{description}'))
+                    bottom = lines[i+count-1]['bottom']
+                    excluded.append((top, bottom))
+                    margin = 9 if label == '9.3.1' else 3  # The scree plot title sits above the plot.
+                    bounds = page_bounds(page, 36, top - margin, page.width - 36, bottom + 3)
+                    chunks.append(Chunk(number, owner, 'figure', f'Figure {label}', f'{caption}\n{description}',
+                                        bounds=(bounds,)))
                     figure_ids.add(label)
                 if kind == 'Table' and number in TABLES:
                     bottom, boundaries = TABLES[number]
                     grid = table_text(page, number, line['bottom'] + 2, bottom, boundaries)
                     excluded.append((line['top'], bottom))
-                    chunks.append(Chunk(number, owner, 'table', f'Table {label}', f'{caption}\n{grid}'))
+                    area = [item for item in lines[i:] if item['top'] <= bottom]
+                    rules = [edge['top'] for edge in page.horizontal_edges
+                             if bottom <= edge['top'] <= bottom + 9 and edge['width'] > 100]
+                    visual_bottom = max(rules, default=bottom) + 2
+                    bounds = page_bounds(page, min(item['x0'] for item in area) - 7, line['top'] - 5,
+                                         max(item['x1'] for item in area) + 7, visual_bottom)
+                    chunks.append(Chunk(number, owner, 'table', f'Table {label}', f'{caption}\n{grid}',
+                                        bounds=(bounds,)))
                     table_pages.add(number)
 
             # First assemble complete paragraphs and boxed examples. Pack whole
@@ -131,35 +166,45 @@ def extract_book(path):
             buffer = []
             previous = None
             for current, line in zip(sections, lines):
-                top, value = line['top'], line['text']
+                top = line['top']
                 skip = top < 41 or top > page.height - 42 or any(a <= top <= b + 0.25 for a, b in excluded)
                 paragraph_break = previous is None or current != previous[0] or top - previous[1] > 17
                 if buffer and (skip or paragraph_break):
-                    paragraphs.append((previous[0], join_wrap(buffer)))
+                    paragraphs.append((previous[0], buffer))
                     buffer = []
                 if not skip:
-                    buffer.append(value)
+                    buffer.append(line)
                     previous = (current, top)
                 else:
                     previous = None
             if buffer:
-                paragraphs.append((previous[0], join_wrap(buffer)))
+                paragraphs.append((previous[0], buffer))
 
             group = []
+            group_bounds = []
             group_section = ''
             word_count = 0
-            for current, paragraph in paragraphs:
+            for current, paragraph_lines in paragraphs:
+                paragraph = join_wrap([line['text'] for line in paragraph_lines])
                 count = len(paragraph.split())
                 if group and (current != group_section or word_count + count > 175):
-                    chunks.append(Chunk(number, group_section, 'text', '', '\n\n'.join(group)))
-                    group, word_count = [], 0
+                    chunks.append(Chunk(number, group_section, 'text', '', '\n\n'.join(group),
+                                        bounds=tuple(group_bounds)))
+                    group, group_bounds, word_count = [], [], 0
                 group_section = current
                 group.append(paragraph)
+                group_bounds.append(text_bounds(page, paragraph_lines))
                 word_count += count
             if group:
-                chunks.append(Chunk(number, group_section, 'text', '', '\n\n'.join(group)))
+                chunks.append(Chunk(number, group_section, 'text', '', '\n\n'.join(group),
+                                    bounds=tuple(group_bounds)))
             for owner, formula, *support in FORMULAS.get(number, []):
-                chunks.append(Chunk(number, owner, 'formula', '', formula, support[0] if support else None))
+                nearby = [chunk for chunk in chunks[page_start:] if chunk.section == owner
+                          and chunk.type in ('text', 'table') and chunk.bounds]
+                terms = set(features(formula))
+                anchor = max(nearby, key=lambda chunk: len(terms.intersection(features(chunk.text))), default=None)
+                chunks.append(Chunk(number, owner, 'formula', '', formula, support[0] if support else None,
+                                    anchor.bounds if anchor else ()))
     if figure_ids != FIGURES.keys() or table_pages != TABLES.keys():
         raise ValueError('Table/figure captions do not match the supplied edition.')
     return chunks
@@ -190,7 +235,9 @@ class BookIndex:
         self.chunks = []
         for item in self.data['chunks']:
             support = item.get('supporting_source')
-            self.chunks.append(Chunk(**{**item, 'supporting_source': tuple(support) if support else None}))
+            bounds = tuple(tuple(box) for box in item.get('bounds') or [])
+            self.chunks.append(Chunk(**{**item, 'supporting_source': tuple(support) if support else None,
+                                        'bounds': bounds}))
 
     def search(self, question, limit=10):
         query = vector(features(question), self.data['idf'])
