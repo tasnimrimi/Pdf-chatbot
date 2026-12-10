@@ -135,6 +135,40 @@ function sourceLinks(sources) {
   return list;
 }
 
+function errorHelp(chat, turn) {
+  const detail = turn.error || '';
+  let title = 'The answer could not be loaded';
+  let guidance = 'Select Retry to send the same question again.';
+  if (turn.errorStatus === 429 || /quota|rate limit/i.test(detail)) {
+    title = 'Gemini usage limit reached';
+    guidance = 'Wait about a minute before retrying. If you’ve used the daily quota, retry after it resets.';
+  } else if (/GEMINI_API_KEY|GEMINI_MODEL|API key|book index/i.test(detail)) {
+    title = 'The chatbot needs setup';
+    guidance = detail + ' Then select Retry.';
+  } else if (/temporarily unavailable|HTTP 50[0234]/i.test(detail) || turn.errorStatus === 503) {
+    title = 'Gemini is temporarily unavailable';
+    guidance = 'Wait a few seconds, then select Retry. Your question is still here.';
+  } else if (/timed out/i.test(detail)) {
+    title = 'The answer took too long';
+    guidance = 'Select Retry to give Gemini another chance to answer the same question.';
+  } else if (turn.errorStatus === 0) {
+    title = 'Couldn’t reach the chatbot';
+    guidance = 'Check that the local chatbot server is running, then select Retry.';
+  }
+  const card = document.createElement('div');
+  card.className = 'answer-help';
+  const heading = document.createElement('strong');
+  heading.textContent = title;
+  const instruction = document.createElement('p');
+  instruction.textContent = guidance;
+  const retry = iconButton('retry', 'Retry question', () => requestAnswer(chat, turn));
+  retry.className = 'retry-button';
+  retry.append('Retry');
+  retry.disabled = requests.has(chat.id);
+  card.append(heading, instruction, retry);
+  return card;
+}
+
 function turnElement(chat, turn, isLast) {
   const entry = document.createElement('article');
   entry.className = 'turn';
@@ -143,7 +177,8 @@ function turnElement(chat, turn, isLast) {
   question.textContent = turn.question;
   const answer = document.createElement('div');
   const pending = requests.get(chat.id)?.turn === turn;
-  answer.className = 'answer' + (turn.error ? ' is-error' : !turn.answer ? ' is-status' : '');
+  const showHelp = !pending && turn.error && turn.error !== 'Response stopped.';
+  answer.className = 'answer' + (!turn.answer ? ' is-status' : '');
   const avatar = document.createElement('span');
   avatar.className = 'message-avatar';
   avatar.append(icon('book'));
@@ -153,12 +188,13 @@ function turnElement(chat, turn, isLast) {
   body.className = 'answer-text';
   if (turn.answer && !pending) {
     body.append(formatAnswer(turn.answer));
-  } else {
+  } else if (!showHelp) {
     body.textContent = pending ? 'Looking in the textbook…' :
       turn.error || 'The response was interrupted.';
   }
-  content.append(body);
+  if (body.childNodes.length) content.append(body);
   if (turn.answer && turn.sources?.length) content.append(sourceLinks(turn.sources));
+  if (showHelp) content.append(errorHelp(chat, turn));
   if (!pending) {
     const actions = document.createElement('div');
     actions.className = 'message-actions';
@@ -184,7 +220,7 @@ function turnElement(chat, turn, isLast) {
       });
       actions.append(copyButton);
     }
-    if (isLast && !requests.has(chat.id)) {
+    if (isLast && !showHelp && !requests.has(chat.id)) {
       actions.append(iconButton('retry', turn.answer ? 'Regenerate answer' : 'Retry question',
         () => requestAnswer(chat, turn)));
     }
@@ -225,13 +261,14 @@ async function requestAnswer(chat, turn) {
   requests.set(chat.id, { controller, turn });
   turn.answer = null;
   turn.error = null;
+  turn.errorStatus = null;
   turn.sources = [];
   chat.updated = Date.now();
   save();
   render(true);
 
   const history = chat.turns.slice(0, chat.turns.indexOf(turn))
-    .filter(previous => previous.answer && !previous.error)
+    .filter(previous => previous.answer)
     .slice(-2).map(previous => previous.question);
   try {
     const response = await fetch('/ask', {
@@ -240,21 +277,22 @@ async function requestAnswer(chat, turn) {
       body: JSON.stringify(history.length ? {question: turn.question, history} : {question: turn.question}),
       signal: controller.signal,
     });
-    const result = await response.json();
+    const result = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error(typeof result.detail === 'string' ? result.detail : 'The question could not be processed.');
+      throw Object.assign(new Error(typeof result?.detail === 'string' ? result.detail :
+        'The question could not be processed.'), {status: response.status});
+    }
+    if (typeof result?.answer !== 'string' || !Array.isArray(result.sources)) {
+      throw Object.assign(new Error('The chatbot returned an unreadable answer.'), {status: 502});
     }
     turn.answer = result.answer;
     turn.sources = result.sources;
   } catch (error) {
     const message = error.name === 'AbortError' ? 'Response stopped.' :
       (error.message || 'Could not reach the chatbot.');
-    if (previousAnswer.answer) {
-      Object.assign(turn, previousAnswer);
-      if (store.active === chat.id) notify(message);
-    } else {
-      turn.error = message;
-    }
+    if (previousAnswer.answer) Object.assign(turn, previousAnswer);
+    turn.error = message;
+    turn.errorStatus = error.status ?? 0;
   } finally {
     requests.delete(chat.id);
     save();

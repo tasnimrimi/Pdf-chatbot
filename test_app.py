@@ -77,6 +77,23 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.assertIn('179,500 USD', response.json()['answer'])
         self.assertIn('\n\nEstimated price:\n(40 + 2.1*70 - 1.5*5)*1000', response.json()['answer'])
 
+    async def test_formula_only_answer_starts_with_an_equation(self):
+        def handler(request):
+            prompt = json.loads(json.loads(request.content)['contents'][0]['parts'][0]['text'])
+            passage = next(p for p in prompt['passages'] if p['page'] == 20 and p['type'] == 'formula')
+            result = {'answer': 'Here, z is the input score.', 'source_ids': [passage['id']],
+                      'final_formula': 'sigmoid(z) = 1/(1+exp(-z))', 'calculations': []}
+            return httpx.Response(200, json={'candidates': [{'content': {
+                'parts': [{'text': json.dumps(result)}]}}]})
+
+        self.stub_provider(handler)
+        response = await self.client.post('/ask', json={'question': 'What is the formula for the sigmoid?'})
+        self.assertEqual(response.status_code, 200)
+        result = response.json()
+        self.assertEqual(set(result), {'answer', 'sources'})
+        self.assertTrue(result['answer'].startswith('Equation: sigmoid(z) = 1/(1+exp(-z))\n\n'))
+        self.assertEqual(result['sources'][0]['page'], 20)
+
     async def test_bootstrap_derivation_uses_the_book_definition(self):
         self.fixture(lambda p: p['section'] == '7.2 Ensemble Methods' and p['page'] == 34
                      and p['type'] == 'formula' and 'with replacement' in p['text'],
@@ -174,6 +191,47 @@ class ApiTests(IsolatedAsyncioTestCase):
         app.state.book = None
         response = await self.client.post('/ask', json={'question': 'Explain machine learning.'})
         self.assertEqual(response.status_code, 503)
+
+    async def test_transient_provider_failure_retries_same_request(self):
+        attempts = []
+
+        def handler(request):
+            attempts.append(request.content)
+            if len(attempts) == 1:
+                return httpx.Response(503)
+            result = {'answer': 'A grounded answer.', 'source_ids': [1], 'calculations': []}
+            return httpx.Response(200, json={'candidates': [{'content': {
+                'parts': [{'text': json.dumps(result)}]}}]})
+
+        self.stub_provider(handler)
+        with patch('app.sleep') as pause:
+            response = await self.client.post('/ask', json={'question': 'Explain machine learning.'})
+            pause.assert_awaited_once_with(1)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(attempts, [attempts[0], attempts[0]])
+
+    async def test_persistent_unavailability_has_one_retry(self):
+        attempts = []
+
+        def unavailable(request):
+            attempts.append(request)
+            return httpx.Response(503)
+
+        self.stub_provider(unavailable)
+        with patch('app.sleep') as pause:
+            response = await self.client.post('/ask', json={'question': 'Explain machine learning.'})
+            pause.assert_awaited_once_with(1)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual(response.json()['detail'], 'Gemini is temporarily unavailable.')
+
+    async def test_no_automatic_retry_for_quota_or_long_retry_delay(self):
+        for status, headers in ((429, {}), (503, {'Retry-After': '60'})):
+            with self.subTest(status=status), patch('app.sleep') as pause:
+                self.stub_provider(lambda request: httpx.Response(status, headers=headers))
+                response = await self.client.post('/ask', json={'question': 'Explain machine learning.'})
+                pause.assert_not_awaited()
+                self.assertEqual(response.status_code, status)
 
     async def test_ui_is_served(self):
         for path in ('/', '/docs', '/static/styles.css', '/static/answer-format.js', '/static/chat.js', '/static/book.svg'):

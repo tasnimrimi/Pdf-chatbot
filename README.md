@@ -31,6 +31,10 @@ The response has **answer** and **sources**. Each source contains **section**, *
 
 Use **New chat** to start a separate conversation. The sidebar lets you open, search, rename, and delete chats. History stays in the current browser and is cleared if you clear site data. Citations open the corresponding PDF page. **Enter** sends and **Shift+Enter** starts a new line. You can copy or regenerate an answer, stop waiting for an in-flight reply, and switch themes.
 
+Temporary Gemini server errors are retried once automatically. If a request still fails, the chat explains what to try and shows a **Retry** button under the original question. Quota errors require waiting for quota to become available.
+
+Direct formula questions show the equation first, with variable definitions and citations below it. Derivations show their intermediate equations in order. The API still returns its standard **answer** string and **sources** list.
+
 The browser includes up to two previous questions when you ask a follow-up. Gemini uses them to resolve references and uses only retrieved textbook passages as evidence. API clients can still send only **question**. The optional **history** field takes a list of up to two strings.
 
 Run the checks from a second PowerShell window in the project folder:

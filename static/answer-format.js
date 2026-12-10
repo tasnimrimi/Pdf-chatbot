@@ -14,11 +14,11 @@ function mathExpression(expression, symbolic = false) {
   const compact = expression.replace(/\s+/g, '');
   if (!compact || compact.length > 240) return null;
   const number = /^(?:\d*\.?\d+|\d+\.)(?:e[+-]?\d+)?$/i;
-  const tokens = compact.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-zσ][a-z_0-9]*|\*\*|[+\-−*/()^·×]/gi) || [];
+  const tokens = compact.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[\p{L}∑][\p{L}_0-9]*|\*\*|<=|>=|[+\-−*/()^·×|,<>≤≥]/giu) || [];
   if (tokens.join('') !== compact) return null;
 
   let position = 0;
-  const operator = value => mathNode('mo', {'-': '−', '*': '×'}[value] || value);
+  const operator = value => mathNode('mo', {'-': '−', '*': '×', '<=': '≤', '>=': '≥'}[value] || value);
   function variable(token) {
     const [name, subscript] = token.split('_');
     const base = mathNode('mi', name === 'grad' ? '∇' : /^d[a-z]$/i.test(name) ? '∂' + name[1] : name);
@@ -31,25 +31,29 @@ function mathExpression(expression, symbolic = false) {
   }
   function group() {
     if (!take('(')) throw new Error('Expected opening parenthesis');
-    const content = sum();
+    const parts = [sum()];
+    while (symbolic && ['|', ',', '<', '>', '<=', '>=', '≤', '≥'].includes(tokens[position])) {
+      parts.push(operator(tokens[position++]), sum());
+    }
     if (!take(')')) throw new Error('Expected closing parenthesis');
-    return content;
+    return parts.length === 1 ? parts[0] : mathNode('mrow', ...parts);
   }
   function atom() {
     const token = tokens[position];
     if (token === '(') return mathNode('mrow', operator('('), group(), operator(')'));
     position++;
     if (number.test(token || '')) return mathNode('mn', token);
-    if (symbolic && /^[a-zσ][a-z_0-9]*$/i.test(token || '')) {
+    if (symbolic && /^[\p{L}∑][\p{L}_0-9]*$/u.test(token || '')) {
       if (tokens[position] !== '(') return variable(token);
       if (/^grad_[a-z]+$/i.test(token)) return mathNode('mrow', variable(token), group());
     }
     if (!['abs', 'sqrt', 'exp', 'log', 'log2'].includes(token) &&
-        !(symbolic && ['ln', 'sigmoid', 'σ'].includes(token))) throw new Error('Unexpected expression token');
+        !(symbolic && /^[\p{L}∑][\p{L}_0-9]*$/u.test(token || ''))) throw new Error('Unexpected expression token');
     const content = group();
     if (token === 'sqrt') return mathNode('msqrt', content);
     if (token === 'abs') return mathNode('mrow', operator('|'), content, operator('|'));
-    const name = mathNode('mi', token === 'log2' ? 'log' : token === 'sigmoid' ? 'σ' : token);
+    const names = new Map([['log2', 'log'], ['sigmoid', 'σ'], ['sum', '∑']]);
+    const name = mathNode('mi', names.get(token) || token);
     name.setAttribute('mathvariant', 'normal');
     const fn = token === 'log2' ? mathNode('msub', name, mathNode('mn', '2')) : name;
     return mathNode('mrow', fn, operator('('), content, operator(')'));
@@ -87,8 +91,19 @@ function mathExpression(expression, symbolic = false) {
 }
 
 function symbolicEquation(line) {
-  const text = line.slice('Equation:'.length).trim();
-  const parts = text.split(/\s*(<=|>=|=|≤|≥|<|>|,)\s*/);
+  const text = line.replace(/^(?:Equation|Formula):\s*/i, '').trim();
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (const token of text.matchAll(/[()]|<=|>=|=|≤|≥|<|>|,/g)) {
+    if (token[0] === '(') depth++;
+    else if (token[0] === ')') depth--;
+    else if (depth === 0) {
+      parts.push(text.slice(start, token.index), token[0]);
+      start = token.index + token[0].length;
+    }
+  }
+  parts.push(text.slice(start));
   const math = mathNode('math');
   math.setAttribute('display', 'block');
   let rendered = parts.length > 1;
@@ -185,7 +200,7 @@ function formatAnswer(text) {
       continue;
     }
 
-    if (/^Equation:\s*\S/i.test(line)) {
+    if (/^(?:Equation|Formula):\s*\S/i.test(line)) {
       flushParagraph();
       list = null;
       body.append(symbolicEquation(line));
