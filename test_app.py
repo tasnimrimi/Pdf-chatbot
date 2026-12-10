@@ -75,6 +75,20 @@ class ApiTests(IsolatedAsyncioTestCase):
         response = await self.client.post('/ask', json={'question': 'What is the predicted price for a 70 m² house aged 5 years?'})
         self.assertEqual(response.status_code, 200)
         self.assertIn('179,500 USD', response.json()['answer'])
+        self.assertIn('\n\nEstimated price:\n(40 + 2.1*70 - 1.5*5)*1000', response.json()['answer'])
+
+    async def test_bootstrap_derivation_uses_the_book_definition(self):
+        self.fixture(lambda p: p['section'] == '7.2 Ensemble Methods' and p['page'] == 34
+                     and p['type'] == 'formula' and 'with replacement' in p['text'],
+                     'The chance of missing one example on all n draws is (1 - 1/n)^n.',
+                     [{'label': 'Expected percentage omitted in the limit',
+                       'expression': 'exp(-1)*100', 'unit': '%'}])
+        response = await self.client.post('/ask', json={
+            'question': 'Why does a bootstrap sample omit approximately 36.8% of the original examples?'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['sources'][0]['page'], 34)
+        self.assertEqual(response.json()['sources'][0]['type'], 'formula')
+        self.assertIn('36.787944%', response.json()['answer'])
 
     async def test_missing_evidence(self):
         self.fixture(None, 'Unsupported claim from outside the book.')
@@ -96,7 +110,7 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 503)
 
     async def test_ui_is_served(self):
-        for path in ('/', '/docs', '/static/styles.css', '/static/chat.js', '/static/book.svg'):
+        for path in ('/', '/docs', '/static/styles.css', '/static/answer-format.js', '/static/chat.js', '/static/book.svg'):
             self.assertEqual((await self.client.get(path)).status_code, 200)
 
     async def test_api_docs_link_to_chat(self):
@@ -109,7 +123,7 @@ class ApiTests(IsolatedAsyncioTestCase):
     async def test_chat_page_uses_versioned_assets(self):
         page = await self.client.get('/')
         self.assertEqual(page.headers['cache-control'], 'no-cache')
-        for name in ('styles.css', 'chat.js', 'book.svg'):
+        for name in ('styles.css', 'answer-format.js', 'chat.js', 'book.svg'):
             self.assertRegex(page.text, rf'/static/{name}\?v=[0-9a-f]{{16}}"')
 
     async def test_follow_up_retrieves_previous_topic(self):

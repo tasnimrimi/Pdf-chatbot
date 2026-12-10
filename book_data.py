@@ -48,7 +48,7 @@ FIGURES = {
     '9.3.1': (254, 3, 'Left: PC1 points along the longest direction of the tilted correlated point cloud; PC2 is perpendicular. Right: bars show individual explained variance and the orange curve is cumulative. For the 8×8 digit images, roughly 20 of 64 components retain 90% of variance.'),
 }
 
-# Displayed fractions and formulas need a linear transcription for retrieval.
+# Formula transcriptions and explicitly labeled derivations from the book.
 FORMULAS = {
     11: [('2.2 Probability and Uncertainty', 'Bayes’ theorem (2.2.1): P(H|E) = P(E|H) × P(H) / P(E). With prevalence p, sensitivity s, and false positive rate f: P(disease|positive) = s*p / (s*p + f*(1-p)).')],
     13: [('2.3 Optimisation', 'Gradient descent (2.3.1): new weights = old weights - learning rate × gradient. Apply the rule to each component for vector weights.')],
@@ -59,5 +59,6 @@ FORMULAS = {
     21: [('4.2 Training a Classifier', 'In the credit model, a one-unit increase multiplies the odds by exp(weight). Late payments have weight 0.4 and years with current employer have weight -0.7.'), ('4.3 More Than Two Classes', 'Softmax: exponentiate each class score and divide by the sum of exponentials of all scores.')],
     26: [('5.3 Measuring Classification Performance', 'Accuracy=(TP+TN)/(TP+TN+FP+FN); precision=TP/(TP+FP); recall=TP/(TP+FN); specificity=TN/(TN+FP); F1=2*precision*recall/(precision+recall). Convert a ratio to percent by multiplying by 100.')],
     30: [('6.1 k-Nearest Neighbours', 'Euclidean distance is the square root of the sum of squared differences. Manhattan distance is the sum of absolute differences. Hamming distance counts differing positions.')],
-    34: [('7.1 Decision Trees', 'Information gain = parent impurity - size-weighted average child impurity.')],
+    34: [('7.1 Decision Trees', 'Information gain = parent impurity - size-weighted average child impurity.'),
+         ('7.2 Ensemble Methods', 'Derivation from the bootstrap sample definition on this page: n independent uniform draws with replacement are made from n original examples. For any fixed example, one draw misses it with probability 1 - 1/n. The probability it is omitted on all n draws is (1 - 1/n)^n. This is also the expected fraction of original examples omitted (out of bag). In the large-n limit it approaches exp(-1), so the expected percentage omitted is exp(-1)*100, approximately 36.8%.')],
 }

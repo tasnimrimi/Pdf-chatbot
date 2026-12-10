@@ -149,10 +149,14 @@ function turnElement(chat, turn, isLast) {
   avatar.append(icon('book'));
   const content = document.createElement('div');
   content.className = 'answer-content';
-  const body = document.createElement('p');
+  const body = document.createElement('div');
   body.className = 'answer-text';
-  body.textContent = pending ? 'Looking in the textbook…' :
-    turn.answer || turn.error || 'The response was interrupted.';
+  if (turn.answer && !pending) {
+    body.append(formatAnswer(turn.answer));
+  } else {
+    body.textContent = pending ? 'Looking in the textbook…' :
+      turn.error || 'The response was interrupted.';
+  }
   content.append(body);
   if (turn.answer && turn.sources?.length) content.append(sourceLinks(turn.sources));
   if (!pending) {

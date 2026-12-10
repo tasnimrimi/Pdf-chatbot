@@ -1,0 +1,191 @@
+const mathNS = 'http://www.w3.org/1998/Math/MathML';
+const sentenceSegmenter = typeof Intl.Segmenter === 'function'
+  ? new Intl.Segmenter('en', {granularity: 'sentence'}) : null;
+
+function mathNode(tag, ...children) {
+  const node = document.createElementNS(mathNS, tag);
+  node.append(...children);
+  return node;
+}
+
+// Display the same restricted arithmetic syntax that Python validates and
+// evaluates. This parser builds DOM nodes only and never evaluates expressions.
+function mathExpression(expression) {
+  const compact = expression.replace(/\s+/g, '');
+  if (!compact || compact.length > 240) return null;
+  const number = /^(?:\d*\.?\d+|\d+\.)(?:e[+-]?\d+)?$/i;
+  const tokens = compact.match(/(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z][a-z0-9]*|\*\*|[+\-*/()]/gi) || [];
+  if (tokens.join('') !== compact) return null;
+
+  let position = 0;
+  const operator = value => mathNode('mo', {'-': '−', '*': '×'}[value] || value);
+  function take(value) {
+    if (tokens[position] !== value) return false;
+    position++;
+    return true;
+  }
+  function group() {
+    if (!take('(')) throw new Error('Expected opening parenthesis');
+    const content = sum();
+    if (!take(')')) throw new Error('Expected closing parenthesis');
+    return content;
+  }
+  function atom() {
+    const token = tokens[position];
+    if (token === '(') return mathNode('mrow', operator('('), group(), operator(')'));
+    position++;
+    if (number.test(token || '')) return mathNode('mn', token);
+    if (!['abs', 'sqrt', 'exp', 'log', 'log2'].includes(token)) {
+      throw new Error('Unexpected expression token');
+    }
+    const content = group();
+    if (token === 'sqrt') return mathNode('msqrt', content);
+    if (token === 'abs') return mathNode('mrow', operator('|'), content, operator('|'));
+    const name = mathNode('mi', token === 'log2' ? 'log' : token);
+    name.setAttribute('mathvariant', 'normal');
+    const fn = token === 'log2' ? mathNode('msub', name, mathNode('mn', '2')) : name;
+    return mathNode('mrow', fn, operator('('), content, operator(')'));
+  }
+  function factor() {
+    if (take('+')) return mathNode('mrow', operator('+'), factor());
+    if (take('-')) return mathNode('mrow', operator('-'), factor());
+    const left = atom();
+    return take('**') ? mathNode('msup', left, factor()) : left;
+  }
+  function product() {
+    let left = factor();
+    while (tokens[position] === '*' || tokens[position] === '/') {
+      const op = tokens[position++];
+      const right = factor();
+      left = op === '/' ? mathNode('mfrac', left, right) :
+        mathNode('mrow', left, operator(op), right);
+    }
+    return left;
+  }
+  function sum() {
+    let left = product();
+    while (tokens[position] === '+' || tokens[position] === '-') {
+      const op = tokens[position++];
+      left = mathNode('mrow', left, operator(op), product());
+    }
+    return left;
+  }
+  try {
+    const tree = sum();
+    return position === tokens.length ? tree : null;
+  } catch {
+    return null;
+  }
+}
+
+function calculationLine(line) {
+  const equality = line.lastIndexOf(' = ');
+  if (equality < 0) return null;
+  const left = line.slice(0, equality);
+  const match = line.slice(equality + 3).match(/^([+-]?[\d.,]+(?:e[+-]?\d+)?)(.*)$/i);
+  if (!match) return null;
+  const colon = left.indexOf(':');
+  const expression = left.slice(colon + 1).trim();
+  const math = mathExpression(expression);
+  if (!math) return null;
+  const label = colon < 0 ? '' : left.slice(0, colon).trim();
+  return {math, label, result: match[1], unit: match[2].trim(),
+    original: expression + line.slice(equality)};
+}
+
+function calculationBlock(calculation) {
+  const figure = document.createElement('figure');
+  figure.className = 'calculation';
+  if (calculation.label) {
+    const caption = document.createElement('figcaption');
+    caption.textContent = calculation.label;
+    figure.append(caption);
+  }
+  const body = document.createElement('div');
+  body.className = 'calculation-body';
+  if ('MathMLElement' in window) {
+    const result = mathNode('mn', calculation.result.replace(/^-/, '−'));
+    const math = mathNode('math', calculation.math, mathNode('mo', '='), result);
+    if (calculation.unit) math.append(mathNode('mtext',
+      (calculation.unit === '%' ? '' : '\u00a0') + calculation.unit));
+    math.setAttribute('display', 'block');
+    body.append(math);
+  } else {
+    body.classList.add('calculation-fallback');
+    body.textContent = calculation.original;
+  }
+  figure.append(body);
+  return figure;
+}
+
+function formatAnswer(text) {
+  const body = document.createDocumentFragment();
+  const lines = text.trim().split(/\r?\n/).map(line => line.trim());
+  let paragraph = [];
+  let list = null;
+
+  function flushParagraph() {
+    if (!paragraph.length) return;
+    const prose = paragraph.join(' ');
+    const segments = prose.length > 320 && sentenceSegmenter
+      ? Array.from(sentenceSegmenter.segment(prose), part => part.segment.trim()) : [prose];
+    let block = '';
+    for (const sentence of segments) {
+      if (block && block.length + sentence.length > 235) {
+        const p = document.createElement('p');
+        p.textContent = block;
+        body.append(p);
+        block = '';
+      }
+      block = block ? block + ' ' + sentence : sentence;
+    }
+    if (block) {
+      const p = document.createElement('p');
+      p.textContent = block;
+      body.append(p);
+    }
+    paragraph = [];
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line) {
+      flushParagraph();
+      list = null;
+      continue;
+    }
+
+    const nextEquation = line.endsWith(':') && calculationLine(lines[i + 1] || '');
+    const equation = nextEquation || calculationLine(line);
+    if (equation) {
+      flushParagraph();
+      list = null;
+      if (nextEquation) {
+        equation.label = line.slice(0, -1);
+        i++;
+      }
+      body.append(calculationBlock(equation));
+      continue;
+    }
+
+    const bullet = line.match(/^(?:([-*•])|(\d+)[.)])\s+(.+)$/);
+    if (bullet) {
+      flushParagraph();
+      const type = bullet[2] ? 'ol' : 'ul';
+      if (list?.localName !== type) {
+        list = document.createElement(type);
+        if (bullet[2]) list.start = Number(bullet[2]);
+        body.append(list);
+      }
+      const item = document.createElement('li');
+      item.textContent = bullet[3];
+      list.append(item);
+      continue;
+    }
+
+    list = null;
+    paragraph.push(line);
+  }
+  flushParagraph();
+  return body;
+}

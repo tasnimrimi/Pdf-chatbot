@@ -33,14 +33,21 @@ when the answer depends on one. Correct a false premise when the book contradict
 For a question about whether a method has a specific property, answer directly. If a
 retrieved comparison table identifies a closely related method with the opposite property,
 name that method and explain the difference in one sentence. Cite the comparison table.
-If evidence is insufficient, set source_ids to [] and leave calculations empty.
+Answer direct mathematical consequences of the retrieved definitions, assumptions, and
+examples. The book does not have to state the exact result or derivation. Show the steps,
+identify what you derived, and cite the passages supplying the premises. Standard
+arithmetic, probability rules, and limits may be used to connect those premises.
+If the answer requires facts or assumptions beyond the evidence, set source_ids to []
+and leave calculations empty.
 If asked to calculate, select the applicable book formula and put the numeric substitution
 in calculations as a Python-style expression. Use + - * / **, parentheses, and abs, sqrt,
 exp, log or log2. Each expression must contain the numeric inputs, with no variables.
 For each calculation, provide a short label and unit (e.g. USD or %). Put the conversion
-in the expression. In answer explain the formula and reasoning without giving the numeric
-result; our code evaluates the expression and appends the result. For questions without
-arithmetic, leave calculations empty. Keep the answer clear and concise.'''
+in the expression. Make each label say what the calculation finds. In answer, give only
+the reasoning needed to understand the calculation. Our code appends each worked result.
+For questions without arithmetic, leave calculations empty. Start with a direct answer.
+Use blank lines between short paragraphs, and use "- " bullets for parallel points.
+Keep simple answers to one short paragraph. Avoid markdown headings, bold, and math markup.'''
 
 
 class Question(BaseModel):
@@ -179,7 +186,8 @@ def assemble(result, chunks):
         for item in result.calculations:
             value = calculate(item.expression)
             suffix = '%' if item.unit == '%' else f' {item.unit}' if item.unit else ''
-            answer += f'\n{item.label}: {item.expression} = {value:,.8g}{suffix}'
+            label = ' '.join(item.label.split()).rstrip(':') or 'Calculation'
+            answer += f'\n\n{label}:\n{item.expression} = {value:,.8g}{suffix}'
     except (ArithmeticError, SyntaxError, ValueError) as exc:
         raise HTTPException(502, 'Gemini proposed a calculation that could not be evaluated safely.') from exc
     return Answer(answer=answer, sources=sources)
@@ -205,7 +213,7 @@ app.mount('/static', StaticFiles(directory=ROOT / 'static'), name='static')
 def home():
     static = ROOT / 'static'
     page = (static / 'index.html').read_text(encoding='utf-8')
-    for filename in ('styles.css', 'chat.js', 'book.svg'):
+    for filename in ('styles.css', 'answer-format.js', 'chat.js', 'book.svg'):
         revision = blake2s((static / filename).read_bytes(), digest_size=8).hexdigest()
         page = page.replace(f'/static/{filename}"', f'/static/{filename}?v={revision}"')
     return HTMLResponse(page, headers={'Cache-Control': 'no-cache'})
