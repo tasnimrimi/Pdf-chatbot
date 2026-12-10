@@ -1,10 +1,10 @@
 # Machine Learning Essentials PDF chatbot
 
-A FastAPI chatbot for the supplied 48-page NidusLab textbook with a small Material Design-inspired interface and the assessment’s POST /ask endpoint.
+A Python and FastAPI chatbot that answers questions about the supplied 48-page NidusLab textbook. Use the web chat or send a question to `POST /ask`. Both return textbook citations.
 
 ## 1. Set up Python and the textbook
 
-Install [Python 3.12](https://www.python.org/downloads/) for Windows if needed and enable **Add Python to PATH**. Open PowerShell in this project folder. Run **python --version** to check the installation.
+Clone the repository and open a terminal in the project folder. The setup below uses Python 3.12 and Windows PowerShell. On macOS or Linux, use `python3` to create the virtual environment, `./.venv/bin/python` for the commands that follow, and `cp .env.example .env` to copy the configuration. [Python downloads](https://www.python.org/downloads/)
 
     python -m venv .venv
     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -16,7 +16,7 @@ Create a **data** folder if necessary and copy the original textbook to **data/M
 ## 2. Set up Gemini
 
 1. Open [Google AI Studio API Keys](https://aistudio.google.com/apikey), sign in, and choose **Create API key**. Select a free-tier project if you want to stay within the free allowance. Check availability and quotas in your project.
-2. In PowerShell, run **Copy-Item .env.example .env**, then run **notepad .env**.
+2. In PowerShell, run `if (-not (Test-Path .env)) { Copy-Item .env.example .env }`, then run `notepad .env`.
 3. Paste your key after **GEMINI_API_KEY=** and save. Leave **GEMINI_MODEL=gemini-4-hydrogen** for the default model. Keep the key private. Reviewers supply their own key in the same way. [.env template](.env.example) · [Google’s API setup](https://aistudio.google.com/docs/get-started) · [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen)
 
 ## 3. Run and test
@@ -47,15 +47,16 @@ Run the checks from a second PowerShell window in the project folder:
 
 The first two commands use the local index and a simulated provider where necessary. The last command sends all 20 questions to the configured live API and writes **live-results.json**. Review each generated answer, its sources, and the calculation working before recording the final score in [TEST_REPORT.md](TEST_REPORT.md).
 
-## Main choices and limits
+## How the chatbot works
 
-- **pdfplumber** reads all 48 pages. Text is grouped at paragraph and section boundaries, targeting about 175 words per chunk. Tables use known PDF column boundaries and intact rows. Formula transcriptions and complete boxed examples are separate searchable units.
-- Codex inspected all 18 figures on the rendered textbook pages and wrote the searchable descriptions committed in [book_data.py](book_data.py). The indexer pairs them with the original caption, section, and page. Reviewers can build the index and answer figure questions using those saved descriptions without configuring a vision model. The live tests used Gemini 3.5 Flash-Lite to answer from the retrieved text. The descriptions cover the main features of the plots. Precise coordinates of individual plotted points are outside their scope.
-- Search uses local, sparse TF–IDF word and bigram embeddings in a small JSON vector store. It ranks chunks by cosine similarity and boosts explicit labels and relevant source types. This requires a single API key for the project and keeps indexing offline. Paraphrases with little vocabulary overlap can miss relevant evidence.
-- Gemini writes from retrieved passages. Python resolves the selected source IDs and computes proposed numeric expressions with an allow-listed arithmetic evaluator. Gemini can still choose the wrong formula or numeric inputs, so the live tests check both arithmetic and reasoning.
-- Extraction is specific to the supplied textbook edition. Network and free-tier quota errors can interrupt live answers. Live Gemini answer quality requires a configured account and the 20-question run before submission.
+- **Tables.** The indexer uses pdfplumber to read the original page coordinates and keep each cell under the correct column. It saves all 15 tables as complete chunks with their captions, labels, sections and PDF pages. For a table comparison, Python can copy the selected rows and columns directly from the index. For a direct question about ridge setting weights to zero, Python checks the retrieved table and displays the ridge and lasso cells together.
+- **Figures.** Codex inspected the rendered PDF pages and wrote text descriptions of all 18 figures, including important labels, comparisons and decision branches. The indexer combines each saved description with the figure’s original caption and attaches its number, section and page. Search indexes that combined text like the other passages. The description is already in the repository, so reviewers only need the Gemini answer model. For example, a query about a loan applicant can match the stored decision branches even when the surrounding paragraph omits them. [Saved descriptions](book_data.py)
+- **Text and search.** Text chunks target about 175 words and end at paragraph or section boundaries. This keeps nearby definitions and explanations together while giving search focused passages. Tables, formula transcriptions and boxed worked examples stay intact. The JSON index stores sparse TF–IDF vectors of words and pairs of words. It ranks passages by cosine similarity and gives extra weight to explicit labels such as `Table 7.2.1`.
+- **Math and citations.** Gemini receives the retrieved passages and selects an applicable formula and its inputs. Python evaluates the arithmetic using a restricted evaluator. The response shows the working and cites the evidence, using section, PDF page, type and label from the index. The chatbot returns an empty source list when it reports that the book does not answer the question.
 
-## 4. Share the assessment
+## What still has limits
 
-1. Open the private [Pdf-chatbot repository](https://github.com/tasnimrimi/Pdf-chatbot) and go to **Settings → Collaborators → Add people**. Invite the account or email NidusLab gives you, and confirm that the invitation was sent. [Invite collaborators](https://docs.github.com/en/account-and-profile/how-tos/organization-membership/inviting-collaborators-to-a-personal-repository)
-2. Record a **3–5 minute** demo. Run the app, explain the extraction and search choices, and demonstrate a table question, a figure question, and a calculation. Show the citations and the calculation working. The three sample buttons provide those questions. Keep **.env** off-screen. Upload the recording where reviewers can open it and submit both links by **11 December 2026**.
+- Extraction uses the layout of the supplied edition. Table boundaries and figure positions would need review for a different PDF.
+- Search can miss a passage if the question uses wording very different from the textbook. Figure descriptions cover important labels and trends, with limited detail about individual plotted points.
+- Gemini can choose an incomplete explanation, the wrong supporting passage, or the wrong formula inputs. During testing, one house-price answer gave a different total in its opening sentence than in the worked calculation. For a direct prediction using that model, the app now displays the total computed by Python with the working. [Test report](TEST_REPORT.md)
+- Live answers depend on the configured Gemini model, network access and quota. The app retries certain temporary provider errors once and offers a **Retry** button if the request still fails. [Architecture](ARCHITECTURE.md)

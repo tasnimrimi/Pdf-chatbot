@@ -85,7 +85,8 @@ parentheses, and abs, sqrt,
 exp, log or log2. Each expression must contain the numeric inputs, with no variables.
 For each calculation, provide a short label and unit (e.g. USD or %). Put the conversion
 in the expression. Make each label say what the calculation finds. In answer, give only
-the reasoning needed to understand the calculation. Our code appends each worked result.
+the reasoning needed to understand the calculation. Never put a computed total in the
+prose or label. Our code appends each worked result.
 For questions without arithmetic, leave calculations empty. Start with a direct answer.
 Use blank lines between short paragraphs, and use "- " bullets for parallel points.
 Keep simple answers to one short paragraph. Avoid markdown headings, bold, and math markup.'''
@@ -275,6 +276,33 @@ def model_passage(source_id, chunk):
     return passage
 
 
+def ridge_zero_comparison(question, chunks):
+    """Answer the direct yes/no lookup using both cells from the retrieved table."""
+    if not re.fullmatch(r'(?:does|can) ridge(?: regression)? (?:set|shrink) (?:any )?'
+                        r'(?:weights|coefficients) (?:to )?(?:exactly )?zero\??', question, re.I):
+        return None
+    for source_id, chunk in enumerate(chunks, 1):
+        if chunk.label != 'Table 3.5.1':
+            continue
+        grid = table_grid(chunk)
+        if not grid:
+            return None
+        headers, rows = grid
+        row = next((i for i, cells in enumerate(rows, 1) if cells[0] == 'Sets weights exactly to zero'), None)
+        if row is None or 'Ridge' not in headers or 'Lasso' not in headers:
+            return None
+        ridge = headers.index('Ridge')
+        lasso = headers.index('Lasso')
+        if (rows[row - 1][ridge].lower(), rows[row - 1][lasso].lower()) != ('no', 'yes'):
+            return None
+        return ModelAnswer(
+            answer='Ridge regression generally shrinks weights toward zero. Lasso can set weights exactly to zero.',
+            source_ids=[source_id], calculations=[],
+            tables=[TableSelection(source_id=source_id, rows=[row], columns=[ridge + 1, lasso + 1])],
+        )
+    return None
+
+
 def table_blocks(result, chunks, question):
     selections = {entry.source_id: entry for entry in result.tables}
     prefer_tables = bool(re.search(r'\b(?:table|tabulate|rows|columns)\b', question, re.I)) or all(
@@ -315,7 +343,7 @@ def assemble(result, chunks, question):
         raise HTTPException(502, 'Gemini returned an invalid citation.')
     formula = clean_equation(result.final_formula)
     blocks = table_blocks(result, chunks, question)
-    if not result.answer.strip() and not formula and not blocks:
+    if not result.answer.strip() and not formula and not blocks and not result.calculations:
         raise HTTPException(502, 'Gemini returned an incomplete answer.')
     sources = []
     selected = [chunks[i - 1] for i in dict.fromkeys(result.source_ids)]
@@ -330,7 +358,13 @@ def assemble(result, chunks, question):
                 sources.append(Source(section=section, page=page, type=kind, label=''))
     if formula and not result.derivation_steps:
         blocks.append(f'Equation: {formula}')
-    if result.answer.strip():
+    direct_price = (result.calculations and not result.derivation_steps
+                    and re.search(r'\bpredicted (?:house[- ]?)?price\b', question, re.I)
+                    and not re.search(r'\b(?:and|why|explain|compare)\b', question, re.I)
+                    and any(c.type == 'formula' and c.text.startswith('Worked house-price model:') for c in selected))
+    if direct_price:
+        blocks.append('Using the fitted house-price model:')
+    elif result.answer.strip():
         blocks.append(result.answer.strip())
     equations = set()
     for step in result.derivation_steps:
@@ -453,7 +487,9 @@ async def ask(payload: Question, request: Request, response: Response):
         chunks = book.search(question)
     if not chunks:
         return Answer(answer=NO_ANSWER, sources=[])
-    result = await ask_model(request.app.state.client, question, chunks, history)
+    result = ridge_zero_comparison(question, chunks)
+    if result is None:
+        result = await ask_model(request.app.state.client, question, chunks, history)
     answer = assemble(result, chunks, question)
     selected = [chunks[i - 1] for i in result.source_ids] if answer.sources else []
     # Keep the public JSON schema unchanged. The UI uses this optional header

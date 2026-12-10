@@ -122,12 +122,25 @@ class ApiTests(IsolatedAsyncioTestCase):
         preview = await self.client.get('/source/33', params={'kind': 'figure', 'label': 'Figure 7.1.1'})
         self.assertEqual(preview.text.count('class="highlight"'), 1)
 
-    async def test_model_calculation(self):
-        self.fixture(lambda p: p['type'] == 'formula' and p['page'] == 16, 'Use the fitted house-price model.',
+    async def test_ridge_zero_lookup_shows_both_table_columns(self):
+        def unexpected_provider_call(request):
+            self.fail('The indexed table can answer this lookup directly.')
+
+        self.stub_provider(unexpected_provider_call)
+        response = await self.client.post('/ask', json={'question': 'Does ridge regression set weights to exactly zero?'})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('| Sets weights exactly to zero | no | yes |', response.json()['answer'])
+        self.assertIn('Lasso can set weights exactly to zero.', response.json()['answer'])
+        self.assertEqual(response.json()['sources'], [
+            {'section': '3.5 Regularisation', 'page': 18, 'type': 'table', 'label': 'Table 3.5.1'}])
+
+    async def test_model_calculation_uses_python_total_instead_of_model_prose(self):
+        self.fixture(lambda p: p['type'] == 'formula' and p['page'] == 16, 'The predicted price is $181,500.',
                      [{'label': 'Estimated price', 'expression': '(40 + 2.1*70 - 1.5*5)*1000', 'unit': 'USD'}])
         response = await self.client.post('/ask', json={'question': 'What is the predicted price for a 70 m² house aged 5 years?'})
         self.assertEqual(response.status_code, 200)
         self.assertIn('179,500 USD', response.json()['answer'])
+        self.assertNotIn('181,500', response.json()['answer'])
         self.assertIn('\n\nEstimated price:\n(40 + 2.1*70 - 1.5*5)*1000', response.json()['answer'])
 
     async def test_formula_only_answer_starts_with_an_equation(self):
