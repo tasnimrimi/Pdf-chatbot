@@ -90,6 +90,36 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.assertEqual(response.json()['sources'][0]['type'], 'formula')
         self.assertIn('36.787944%', response.json()['answer'])
 
+    async def test_ensemble_question_retrieves_qualified_source(self):
+        self.fixture(lambda p: p['page'] == 34 and p['section'] == '7.2 Ensemble Methods'
+                     and 'errors partly cancel' in p['text'],
+                     'When model errors are highly correlated, they cancel less, so averaging reduces variance less.')
+        response = await self.client.post('/ask', json={
+            'question': 'Why does averaging many models fail to help much when their errors are highly correlated?'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['sources'][0]['section'], '7.2 Ensemble Methods')
+        self.assertEqual(response.json()['sources'][0]['page'], 34)
+
+    async def test_cost_sensitive_threshold_retrieves_derivation(self):
+        self.fixture(lambda p: p['type'] == 'formula' and p['page'] == 20
+                     and 'C_FP/(C_FP+C_FN)' in p['text'],
+                     'Compare (1-p)*C_FP <= p*C_FN.\n\nThreshold = C_FP/(C_FP+C_FN).')
+        response = await self.client.post('/ask', json={
+            'question': 'Derive a decision threshold when false negatives cost more than false positives.'})
+        self.assertEqual(response.status_code, 200)
+        reply = response.json()
+        self.assertIn('C_FP/(C_FP+C_FN)', reply['answer'])
+        self.assertEqual(reply['sources'][0]['section'], '4.1 Logistic Regression')
+        self.assertEqual(reply['sources'][0]['page'], 20)
+
+    async def test_negative_auc_question_retrieves_counterexample(self):
+        self.fixture(lambda p: p['page'] == 26 and 'AUC counterexample' in p['text'],
+                     'An AUC below 0.5 is possible if positives tend to rank below negatives.')
+        response = await self.client.post('/ask', json={'question': 'Is an AUC below 0.5 impossible?'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['sources'][0]['section'], '5.3 Measuring Classification Performance')
+        self.assertEqual(response.json()['sources'][0]['page'], 26)
+
     async def test_missing_evidence(self):
         self.fixture(None, 'Unsupported claim from outside the book.')
         response = await self.client.post('/ask', json={'question': 'What accuracy does the neural networks chapter give for GPT-4 on CIFAR-10?'})
