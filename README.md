@@ -35,6 +35,8 @@ Temporary Gemini server errors are retried once automatically. If a request stil
 
 Direct formula questions show the equation first, with variable definitions and citations below it. Derivations show their intermediate equations in order. The API still returns its standard **answer** string and **sources** list.
 
+Table lookups display the selected textbook rows and columns in a table. The cells come from the PDF index, and a short explanation follows when additional context is useful.
+
 The browser includes up to two previous questions when you ask a follow-up. Gemini uses them to resolve references and uses only retrieved textbook passages as evidence. API clients can still send only **question**. The optional **history** field takes a list of up to two strings.
 
 Run the checks from a second PowerShell window in the project folder:

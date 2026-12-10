@@ -261,6 +261,21 @@ button svg, a svg, .brand-mark svg, .hero-mark svg, .suggestion-icon svg,
 }
 .calculation-body math { flex: none; font-size: 1.19rem; }
 .calculation-fallback { font-variant-numeric: tabular-nums; white-space: pre-wrap; }
+.answer-table {
+  min-width: 0; max-width: 100%; overflow-x: auto;
+  border: 1px solid var(--outline); border-radius: 16px; background: var(--surface);
+}
+.answer-table table { width: 100%; border-collapse: collapse; text-align: start; }
+.answer-table caption {
+  padding: .65rem .85rem; text-align: start; color: var(--muted);
+  font-size: .8rem; font-weight: 650; caption-side: top;
+}
+.answer-table th, .answer-table td {
+  min-width: 6rem; padding: .58rem .85rem; border-top: 1px solid var(--outline);
+  text-align: start; vertical-align: top; line-height: 1.5;
+}
+.answer-table th { font-size: .87rem; font-weight: 690; background: var(--primary-soft); }
+.answer-table td { font-size: .92rem; }
 .answer.is-status .answer-text { color: var(--muted); }
 .answer-help {
   max-width: 32rem; margin: .4rem 0; padding: .85rem 1rem; border-radius: 16px;

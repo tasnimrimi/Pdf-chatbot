@@ -46,6 +46,14 @@ an outcome is guaranteed, distinguish what can happen from what must happen.
 For a question about whether a method has a specific property, answer directly. If a
 retrieved comparison table identifies a closely related method with the opposite property,
 name that method and explain the difference in one sentence. Cite the comparison table.
+For table lookups or comparisons, fill tables with the relevant table passage ID and the
+explicit row and column numbers in table.rows and table.headers. Each row has a row number
+and cells ordered by the numbered headers. Verify the selected cells agree with the answer.
+Include descriptive columns so each value is identifiable. If asked for the complete table,
+leave rows and columns empty to show all. Never write or paraphrase cells yourself; the app
+will render the selected cells exactly as indexed. Cite each selected table in source_ids.
+Use answer for a short takeaway when it adds context. Leave tables empty if a table does
+not supply the answer, and omit prose when the requested table answers the question alone.
 Answer direct mathematical consequences of the retrieved definitions, assumptions, and
 examples. The book does not have to state the exact result or derivation. Show the steps,
 identify what you derived, and cite the passages supplying the premises. Standard
@@ -112,6 +120,12 @@ class DerivationStep(BaseModel):
     equation: str = Field(min_length=1, max_length=300)
 
 
+class TableSelection(BaseModel):
+    source_id: int
+    rows: list[int] = Field(max_length=24)
+    columns: list[int] = Field(max_length=12)
+
+
 class ModelAnswer(BaseModel):
     answer: str = Field(max_length=5000)
     source_ids: list[int] = Field(max_length=10)
@@ -119,11 +133,13 @@ class ModelAnswer(BaseModel):
     final_formula: str = Field(default='', max_length=300)
     derivation_steps: list[DerivationStep] = Field(default_factory=list, max_length=14)
     derivation_conclusion: str = Field(default='', max_length=700)
+    tables: list[TableSelection] = Field(default_factory=list, max_length=3)
 
 
 RESPONSE_SCHEMA = {
     'type': 'object',
-    'required': ['answer', 'source_ids', 'calculations', 'final_formula', 'derivation_steps', 'derivation_conclusion'],
+    'required': ['answer', 'source_ids', 'calculations', 'final_formula', 'derivation_steps',
+                 'derivation_conclusion', 'tables'],
     'properties': {
         'answer': {'type': 'string'},
         'final_formula': {'type': 'string'},
@@ -137,6 +153,14 @@ RESPONSE_SCHEMA = {
             'properties': {name: {'type': 'string'} for name in ('explanation', 'equation')},
         }},
         'derivation_conclusion': {'type': 'string'},
+        'tables': {'type': 'array', 'items': {
+            'type': 'object', 'required': ['source_id', 'rows', 'columns'],
+            'properties': {
+                'source_id': {'type': 'integer'},
+                'rows': {'type': 'array', 'items': {'type': 'integer'}},
+                'columns': {'type': 'array', 'items': {'type': 'integer'}},
+            },
+        }},
     },
 }
 
@@ -181,8 +205,7 @@ async def ask_model(client, question, chunks, history):
     model = os.environ.get('GEMINI_MODEL', DEFAULT_MODEL).strip()
     if not re.fullmatch(r'[a-zA-Z0-9._-]+', model):
         raise HTTPException(503, 'Check GEMINI_MODEL in .env.')
-    evidence = [{'id': i, 'section': c.section, 'page': c.page, 'type': c.type,
-                 'label': c.label, 'text': c.text} for i, c in enumerate(chunks, 1)]
+    evidence = [model_passage(i, chunk) for i, chunk in enumerate(chunks, 1)]
     prompt = {'question': question, 'passages': evidence}
     if history:
         prompt['previous_questions'] = history
@@ -227,12 +250,72 @@ async def ask_model(client, question, chunks, history):
         raise HTTPException(502, 'Could not get a valid answer from Gemini.') from exc
 
 
-def assemble(result, chunks):
+def table_grid(chunk):
+    if chunk.type != 'table':
+        return None
+    lines = chunk.text.splitlines()
+    cells = [[cell.strip() for cell in line.split('|')] for line in lines[1:]]
+    if len(cells) < 2 or len(cells[0]) < 2 or any(len(row) != len(cells[0]) for row in cells):
+        return None
+    return cells[0], cells[1:]
+
+
+def model_passage(source_id, chunk):
+    passage = {'id': source_id, 'section': chunk.section, 'page': chunk.page,
+               'type': chunk.type, 'label': chunk.label, 'text': chunk.text}
+    grid = table_grid(chunk)
+    if grid:
+        headers, rows = grid
+        passage['text'] = chunk.text.splitlines()[0]
+        passage['table'] = {
+            'headers': [{'column': i, 'value': value} for i, value in enumerate(headers, 1)],
+            'rows': [{'row': i, 'cells': row} for i, row in enumerate(rows, 1)],
+        }
+    return passage
+
+
+def table_blocks(result, chunks, question):
+    selections = {entry.source_id: entry for entry in result.tables}
+    prefer_tables = bool(re.search(r'\b(?:table|tabulate|rows|columns)\b', question, re.I)) or all(
+        chunks[source_id - 1].type == 'table' for source_id in result.source_ids)
+
+    def positions(requested, length):
+        if requested and all(1 <= index <= length for index in requested):
+            return [index - 1 for index in dict.fromkeys(requested)]
+        return range(length)
+
+    def row_line(cells):
+        return '| ' + ' | '.join(cells) + ' |'
+
+    blocks = []
+    for source_id in dict.fromkeys(result.source_ids):
+        selection = selections.get(source_id)
+        chunk = chunks[source_id - 1]
+        grid = table_grid(chunk)
+        if not grid or (not selection and not prefer_tables):
+            continue
+        headers, rows = grid
+        # Small matrices fit in the answer and are clearer with both axes visible.
+        if len(headers) * len(rows) <= 6:
+            selection = None
+        cols = list(dict.fromkeys([0, *positions(selection.columns if selection else [], len(headers))]))
+        row_indexes = positions(selection.rows if selection else [], len(rows))
+        lines = [f'{chunk.label} · PDF p. {chunk.page}', row_line([headers[i] for i in cols]),
+                 row_line(['---' for _ in cols])]
+        lines.extend(row_line([rows[index][i] for i in cols]) for index in row_indexes)
+        blocks.append('\n'.join(lines))
+    return blocks
+
+
+def assemble(result, chunks, question):
     if not result.source_ids:
         return Answer(answer=NO_ANSWER, sources=[])
+    if any(i < 1 or i > len(chunks) for i in result.source_ids):
+        raise HTTPException(502, 'Gemini returned an invalid citation.')
     formula = clean_equation(result.final_formula)
-    if (not result.answer.strip() and not formula) or any(i < 1 or i > len(chunks) for i in result.source_ids):
-        raise HTTPException(502, 'Gemini returned an incomplete answer or an invalid citation.')
+    blocks = table_blocks(result, chunks, question)
+    if not result.answer.strip() and not formula and not blocks:
+        raise HTTPException(502, 'Gemini returned an incomplete answer.')
     sources = []
     selected = [chunks[i - 1] for i in dict.fromkeys(result.source_ids)]
     for c in selected:
@@ -244,7 +327,6 @@ def assemble(result, chunks):
             section, page, kind = c.supporting_source
             if not any(source.section == section and source.page == page for source in sources):
                 sources.append(Source(section=section, page=page, type=kind, label=''))
-    blocks = []
     if formula and not result.derivation_steps:
         blocks.append(f'Equation: {formula}')
     if result.answer.strip():
@@ -370,4 +452,4 @@ async def ask(payload: Question, request: Request):
     if not chunks:
         return Answer(answer=NO_ANSWER, sources=[])
     result = await ask_model(request.app.state.client, question, chunks, history)
-    return assemble(result, chunks)
+    return assemble(result, chunks, question)

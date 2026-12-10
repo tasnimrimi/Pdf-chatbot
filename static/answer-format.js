@@ -163,6 +163,48 @@ function calculationBlock(calculation) {
   return figure;
 }
 
+function tableBlock(lines, start) {
+  const caption = /^Table [\dA][\d.]+ · PDF p\. \d+$/.test(lines[start]) ? lines[start] : '';
+  const firstRow = start + (caption ? 1 : 0);
+  function cells(line) {
+    return line?.startsWith('|') && line.endsWith('|')
+      ? line.slice(1, -1).split('|').map(cell => cell.trim()) : [];
+  }
+  const headers = cells(lines[firstRow]);
+  const divider = cells(lines[firstRow + 1]);
+  if (!headers.length || divider.length !== headers.length || !divider.every(cell => /^-{3,}$/.test(cell))) {
+    return null;
+  }
+  const rows = [];
+  let end = firstRow + 2;
+  for (let row = cells(lines[end]); row.length === headers.length; row = cells(lines[++end])) {
+    rows.push(row);
+  }
+  if (!rows.length) return null;
+
+  const container = document.createElement('div');
+  container.className = 'answer-table';
+  container.tabIndex = 0;
+  container.setAttribute('role', 'region');
+  container.setAttribute('aria-label', caption || 'Table answer');
+  const table = document.createElement('table');
+  if (caption) table.createCaption().textContent = caption;
+  const headerRow = table.createTHead().insertRow();
+  for (const label of headers) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = label;
+    headerRow.append(th);
+  }
+  const tableBody = table.createTBody();
+  for (const row of rows) {
+    const tr = tableBody.insertRow();
+    for (const value of row) tr.insertCell().textContent = value;
+  }
+  container.append(table);
+  return {container, end};
+}
+
 function formatAnswer(text) {
   const body = document.createDocumentFragment();
   const lines = text.trim().split(/\r?\n/).map(line => line.trim());
@@ -198,6 +240,17 @@ function formatAnswer(text) {
       flushParagraph();
       list = null;
       continue;
+    }
+
+    if (line.startsWith('|') || line.startsWith('Table ')) {
+      const table = tableBlock(lines, i);
+      if (table) {
+        flushParagraph();
+        list = null;
+        body.append(table.container);
+        i = table.end - 1;
+        continue;
+      }
     }
 
     if (/^(?:Equation|Formula):\s*\S/i.test(line)) {

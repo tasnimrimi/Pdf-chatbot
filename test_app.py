@@ -57,11 +57,50 @@ class ApiTests(IsolatedAsyncioTestCase):
         self.stub_provider(handler)
 
     async def test_grounded_table_answer_and_citation(self):
-        self.fixture(lambda p: p['label'] == 'Table A.1.1', 'k-NN and kernel SVM.')
+        def handler(request):
+            prompt = json.loads(json.loads(request.content)['contents'][0]['parts'][0]['text'])
+            table = next(p for p in prompt['passages'] if p['label'] == 'Table A.1.1')
+            self.assertEqual(table['table']['headers'][3], {'column': 4, 'value': 'Scales to big data'})
+            self.assertEqual(table['table']['rows'][1]['row'], 2)
+            result = {'answer': '', 'source_ids': [table['id']], 'calculations': [],
+                      'tables': [{'source_id': table['id'], 'rows': [2, 7], 'columns': [1, 4]}]}
+            return httpx.Response(200, json={'candidates': [{'content': {
+                'parts': [{'text': json.dumps(result)}]}}]})
+
+        self.stub_provider(handler)
         response = await self.client.post('/ask', json={'question': 'Which algorithms are slow to scale to big data?'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {'answer': 'k-NN and kernel SVM.', 'sources': [
+        self.assertEqual(response.json(), {'answer': 'Table A.1.1 · PDF p. 47\n'
+            '| Algorithm | Scales to big data |\n| --- | --- |\n'
+            '| k-nearest neighbours | slow |\n| Kernel SVM | slow |', 'sources': [
             {'section': 'A.1 Algorithm Selection Guide', 'page': 47, 'type': 'table', 'label': 'Table A.1.1'}]})
+
+    async def test_table_answer_puts_context_after_the_cells(self):
+        self.fixture(lambda p: p['label'] == 'Table 3.5.1', 'Lasso can set weights exactly to zero.')
+        response = await self.client.post('/ask', json={'question': 'Show me Table 3.5.1.'})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()['answer']
+        self.assertTrue(answer.startswith('Table 3.5.1 · PDF p. 18\n'))
+        self.assertIn('| Sets weights exactly to zero | no | no | yes |', answer)
+        self.assertTrue(answer.endswith('\n\nLasso can set weights exactly to zero.'))
+
+    async def test_confusion_matrix_retains_both_axes(self):
+        def handler(request):
+            prompt = json.loads(json.loads(request.content)['contents'][0]['parts'][0]['text'])
+            table = next(p for p in prompt['passages'] if p['label'] == 'Table 5.3.1')
+            result = {'answer': 'An actual positive predicted negative is a false negative.',
+                      'source_ids': [table['id']], 'calculations': [],
+                      'tables': [{'source_id': table['id'], 'rows': [1], 'columns': [2]}]}
+            return httpx.Response(200, json={'candidates': [{'content': {
+                'parts': [{'text': json.dumps(result)}]}}]})
+
+        self.stub_provider(handler)
+        response = await self.client.post('/ask', json={'question': 'What is an actual positive predicted negative in Table 5.3.1?'})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()['answer']
+        self.assertIn('| Actual class | Predicted Positive | Predicted Negative |', answer)
+        self.assertIn('| Positive | True positive (TP) | False negative (FN) |', answer)
+        self.assertTrue(answer.endswith('is a false negative.'))
 
     async def test_figure_answer(self):
         self.fixture(lambda p: p['label'] == 'Figure 7.1.1', 'Reject. Debt ratio is above 0.45.')
