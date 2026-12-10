@@ -1,22 +1,17 @@
 # AI usage
 
-## Tools and uses
+## Which AI tools you used, and what you used them for
 
-- I used ChatGPT/Codex to understand the task, compare model options, and build and revise the chatbot. Codex drafted the Python and FastAPI code, web interface, tests and documentation. It also inspected the rendered textbook pages and wrote the searchable descriptions for all 18 figures.
-- The application uses Google Gemini at runtime to draft answers from retrieved textbook passages. The test report records the model used for live testing. [Test report](TEST_REPORT.md)
+I used ChatGPT and Codex to break down the assignment, choose a model, and help build and test the chatbot. Codex also looked at the textbook pages and wrote the saved descriptions for all 18 figures. The chatbot uses Google Gemini to answer questions from the parts of the textbook it finds. The full live retest used Gemini 3.5 Flash-Lite. [Test report](TEST_REPORT.md)
 
-## Project contributions
+## Which parts the AI mostly wrote, and which parts you wrote or changed yourself
 
-I supplied the assignment and textbook, set up my Gemini key, and tested the chatbot in the web interface and through `POST /ask` in Swagger. I checked its replies and citations and asked for changes when answers were incomplete, misleading, or hard to read. For example, I asked for complete derivations, readable tables and clickable PDF highlights. Codex implemented those changes.
+Codex wrote most of the Python and FastAPI code, the web interface, the tests, and the documentation drafts. I set up my Gemini key and tested the chatbot on the webpage and through `POST /ask` in Swagger. I asked for changes after trying it myself. For example, I wanted the bot to show the steps in a derivation, format table answers as tables, and highlight the part of the PDF it cited. Codex made those code changes.
 
-<!-- Add any code or documentation you personally wrote or edited. Keep only statements that match your own work. -->
+## One AI idea you did not accept, and why
 
-## An AI suggestion the implementation dropped
+The AI-written interface showed messages like “Answer copied” and “Answer ready.” I asked Codex to remove those messages and show a check mark on the copy button. I wanted to see that copying worked right where I clicked.
 
-One early suggestion was to use the Gemini API to generate the textbook’s figure descriptions. The project uses descriptions that Codex wrote after inspecting the rendered figures and saves them with the code. With a fixed textbook, the same descriptions can be reused whenever someone rebuilds the index, and reviewers need only the answer model.
+## One mistake the AI made, and how you found it
 
-<!-- Confirm this is a choice you agreed with and add your own reason, or replace it with an AI suggestion you personally rejected. -->
-
-## An AI mistake and how it was found
-
-During my testing I asked, “Is an AUC below 0.5 impossible?” The response started with “Yes” and then said that an AUC below 0.5 is possible. I spotted the contradiction because “Yes” agreed with the word “impossible” while the explanation said the opposite. I flagged the answer to Codex. The updated chatbot retrieves the relevant ROC material for that question and the test suite checks retrieval for the counterexample.
+I asked the chatbot, “Is an AUC below 0.5 impossible?” It started with “Yes” and then said it was possible. I noticed the first word disagreed with the explanation, so I reported it and asked for a fix. The app now finds an example based on the book’s explanation of AUC that shows how a score below 0.5 can happen.

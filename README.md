@@ -1,43 +1,39 @@
 # Machine Learning Essentials PDF chatbot
 
-A Python and FastAPI chatbot that answers questions about the supplied 48-page NidusLab textbook. Use the web chat or send a question to `POST /ask`. Both return textbook citations.
+I built this chatbot for the 48-page *Machine Learning Essentials* textbook. You can ask a question in the browser or send it to `POST /ask`. The answer includes the textbook pages it used.
 
 ## 1. Set up Python and the textbook
 
-Clone the repository and open a terminal in the project folder. The setup below uses Python 3.12 and Windows PowerShell. On macOS or Linux, use `python3` to create the virtual environment, `./.venv/bin/python` for the commands that follow, and `cp .env.example .env` to copy the configuration. [Python downloads](https://www.python.org/downloads/)
+Clone the repo and open PowerShell in the project folder. These commands use Python 3.12 on Windows. On macOS or Linux, use `python3` to create the virtual environment and `./.venv/bin/python` to run the project commands. [Python downloads](https://www.python.org/downloads/)
 
     python -m venv .venv
     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-Create a **data** folder if necessary and copy the original textbook to **data/Machine_Learning_Essentials.pdf**. The project validates the supplied edition because its extraction coordinates refer to that file. Git ignores the PDF and generated index. Reviewers can copy in the textbook they already have.
+Put the PDF supplied with the assessment at `data/Machine_Learning_Essentials.pdf`. Create the `data` folder if needed. The app uses the original edition because the table and figure positions come from those pages. Run this command to build the search index. The PDF and generated index stay local.
 
     .\.venv\Scripts\python.exe index_book.py
 
 ## 2. Set up Gemini
 
-1. Open [Google AI Studio API Keys](https://aistudio.google.com/apikey), sign in, and choose **Create API key**. Select a free-tier project if you want to stay within the free allowance. Check availability and quotas in your project.
-2. In PowerShell, run `if (-not (Test-Path .env)) { Copy-Item .env.example .env }`, then run `notepad .env`.
-3. Paste your key after **GEMINI_API_KEY=** and save. Leave **GEMINI_MODEL=gemini-4-hydrogen** for the default model. Keep the key private. Reviewers supply their own key in the same way. [.env template](.env.example) · [Google’s API setup](https://aistudio.google.com/docs/get-started) · [Gemini pricing](https://aistudio.google.com/docs/pricing#gemini-4-hydrogen)
+1. Sign in to Google AI Studio and create an API key. If you’re using a free-tier project, check the model availability and quota there. [Google AI Studio API Keys](https://aistudio.google.com/apikey)
+2. In PowerShell, run `if (-not (Test-Path .env)) { Copy-Item .env.example .env }`, then open the file with `notepad .env`. On macOS or Linux, use `cp .env.example .env` if you don’t already have an `.env` file.
+3. Paste your own key after `GEMINI_API_KEY=` and save. The template uses `gemini-4-hydrogen` by default. The live tests in this repo used `gemini-3.5-flash-lite`. To use that model, set `GEMINI_MODEL=gemini-3.5-flash-lite` if it’s available in your project. Keep the key in your local `.env`. [.env template](.env.example)
 
 ## 3. Run and test
 
     .\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
 
-Open [the chatbot](http://127.0.0.1:8000/) or [Swagger UI](http://127.0.0.1:8000/docs). In a second PowerShell window, you can test the endpoint directly:
+With the server running, open the chat page to ask a question. On the API docs page, you can expand **POST /ask**, choose **Try it out**, and send a JSON question. You can also run the command below in a second PowerShell window. [Open the chat](http://127.0.0.1:8000/) · [Open the API docs](http://127.0.0.1:8000/docs)
 
     Invoke-RestMethod -Uri http://127.0.0.1:8000/ask -Method Post -ContentType 'application/json' -Body '{"question":"Which algorithms are slow to scale to big data?"}' | ConvertTo-Json -Depth 6
 
-The response has **answer** and **sources**. Each source contains **section**, **page**, **type**, and **label**. Page numbers are the PDF viewer’s 1-based numbers. An unsupported question returns an empty sources list. Invalid input is 422, a missing index or key is 503, provider quota errors are 429, and invalid provider responses are 502.
+The API returns an `answer` string and a `sources` list. Each source gives the `section`, `page`, `type`, and `label`. Page numbers start at 1 and match the PDF viewer. If the book doesn’t cover the question, the source list is empty.
 
-Use **New chat** to start a separate conversation. The sidebar lets you open, search, rename, and delete chats. History stays in the current browser and is cleared if you clear site data. Citations open a preview of the original PDF page with the cited passage, table, or figure highlighted where coordinates are available. Select **Open full PDF** in the preview to see the original file. If you have an older index without coordinates, rebuild it with **index_book.py** and restart. **Enter** sends and **Shift+Enter** starts a new line. You can copy or regenerate an answer, stop waiting for an in-flight reply, and switch themes.
+Click a citation in the chat to see the source on the PDF page. The preview highlights the passage, table, or figure when the index has its position. Select **Open full PDF** to read the original file. If you’re using an older index and the highlights are missing, rebuild it with `index_book.py` and restart the app.
 
-Temporary Gemini server errors are retried once automatically. If a request still fails, the chat explains what to try and shows a **Retry** button under the original question. Quota errors require waiting for quota to become available.
+Use **New chat** to start over with a separate conversation. The sidebar lets you find, rename, or delete past chats. History stays in this browser. Press **Enter** to send a question or **Shift+Enter** to add a line.
 
-Direct formula questions show the equation first, with variable definitions and citations below it. Derivations show their intermediate equations in order. The API still returns its standard **answer** string and **sources** list.
-
-Table lookups display the selected textbook rows and columns in a table. The cells come from the PDF index, and a short explanation follows when additional context is useful.
-
-The browser includes up to two previous questions when you ask a follow-up. Gemini uses them to resolve references and uses only retrieved textbook passages as evidence. API clients can still send only **question**. The optional **history** field takes a list of up to two strings.
+For a follow-up, the browser can send up to two earlier questions so Gemini can tell what you’re referring to. The evidence still comes from the textbook. API clients can send just `question`, or add a `history` list with up to two earlier questions.
 
 Run the checks from a second PowerShell window in the project folder:
 
@@ -45,18 +41,18 @@ Run the checks from a second PowerShell window in the project folder:
     .\.venv\Scripts\python.exe check_chatbot.py
     .\.venv\Scripts\python.exe check_chatbot.py --url http://127.0.0.1:8000
 
-The first two commands use the local index and a simulated provider where necessary. The last command sends all 20 questions to the configured live API and writes **live-results.json**. Review each generated answer, its sources, and the calculation working before recording the final score in [TEST_REPORT.md](TEST_REPORT.md).
+The first command runs the unit tests, which use a simulated provider where needed. The second checks whether search finds the right pages. The last sends all 20 questions to the running app and saves the replies in `live-results.json`. I kept the earlier results and the full retest in the test report. [Test report](TEST_REPORT.md)
 
 ## How the chatbot works
 
-- **Tables.** The indexer uses pdfplumber to read the original page coordinates and keep each cell under the correct column. It saves all 15 tables as complete chunks with their captions, labels, sections and PDF pages. For a table comparison, Python can copy the selected rows and columns directly from the index. For a direct question about ridge setting weights to zero, Python checks the retrieved table and displays the ridge and lasso cells together.
-- **Figures.** Codex inspected the rendered PDF pages and wrote text descriptions of all 18 figures, including important labels, comparisons and decision branches. The indexer combines each saved description with the figure’s original caption and attaches its number, section and page. Search indexes that combined text like the other passages. The description is already in the repository, so reviewers only need the Gemini answer model. For example, a query about a loan applicant can match the stored decision branches even when the surrounding paragraph omits them. [Saved descriptions](book_data.py)
-- **Text and search.** Text chunks target about 175 words and end at paragraph or section boundaries. This keeps nearby definitions and explanations together while giving search focused passages. Tables, formula transcriptions and boxed worked examples stay intact. The JSON index stores sparse TF–IDF vectors of words and pairs of words. It ranks passages by cosine similarity and gives extra weight to explicit labels such as `Table 7.2.1`.
-- **Math and citations.** Gemini receives the retrieved passages and selects an applicable formula and its inputs. Python evaluates the arithmetic using a restricted evaluator. The response shows the working and cites the evidence, using section, PDF page, type and label from the index. The chatbot returns an empty source list when it reports that the book does not answer the question.
+- **Tables.** I wanted to keep each value under the right column. The app uses pdfplumber and the positions on the page to save all 15 tables with their rows, columns, captions, labels, sections, and pages. For a comparison, Python can show cells from the index directly. The ridge question, for example, shows the ridge and lasso cells side by side.
+- **Figures.** I used Codex to inspect the rendered pages and describe all 18 figures in text. The app saves each description with the original caption, figure number, section, and page. The search can then match details like the branches in the loan decision tree. The descriptions are already saved in the repo, so you only need Gemini to answer questions. [Saved figure descriptions](book_data.py)
+- **Text and search.** I used about 175 words per text chunk so that a definition can stay with its explanation. Chunks end at a paragraph or section boundary. Tables, formulas, and boxed examples stay whole. The JSON index stores TF–IDF vectors built from words and word pairs. Search compares those vectors using cosine similarity and gives extra weight to labels like `Table 7.2.1`.
+- **Math.** Gemini gets the matching passages and picks the formula and inputs. Python evaluates the expression and the chatbot shows the working with the citation. Direct formula questions show the equation first. A derivation shows the intermediate steps in order.
 
-## What still has limits
+## What still doesn’t work well
 
-- Extraction uses the layout of the supplied edition. Table boundaries and figure positions would need review for a different PDF.
-- Search can miss a passage if the question uses wording very different from the textbook. Figure descriptions cover important labels and trends, with limited detail about individual plotted points.
-- Gemini can choose an incomplete explanation, the wrong supporting passage, or the wrong formula inputs. During testing, one house-price answer gave a different total in its opening sentence than in the worked calculation. For a direct prediction using that model, the app now displays the total computed by Python with the working. [Test report](TEST_REPORT.md)
-- Live answers depend on the configured Gemini model, network access and quota. The app retries certain temporary provider errors once and offers a **Retry** button if the request still fails. [Architecture](ARCHITECTURE.md)
+- The table columns and figure positions are set up for the supplied PDF. A different edition would need its layout checked again.
+- Search can miss the right passage if a question uses very different words from the book. The saved figure descriptions cover labels and main trends, with limited detail about individual plotted points.
+- Gemini can still pick the wrong passage or formula inputs. One house-price answer gave a wrong total in its first sentence even though the working was right. The direct house-price answer now shows the total from Python. [Test report](TEST_REPORT.md)
+- Live answers depend on the Gemini model, network, and quota. The app retries some temporary errors once and shows a **Retry** button if they continue. [Architecture](ARCHITECTURE.md)
