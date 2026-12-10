@@ -3,6 +3,7 @@
 import ast
 from contextlib import asynccontextmanager
 from hashlib import blake2s
+from html import escape
 import json
 import math
 import operator
@@ -13,6 +14,7 @@ from typing import Annotated, Literal
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
@@ -195,7 +197,7 @@ async def lifespan(app):
         yield
 
 
-app = FastAPI(title='ML Essentials PDF Chat', lifespan=lifespan)
+app = FastAPI(title='ML Essentials PDF Chat', lifespan=lifespan, docs_url=None)
 app.mount('/static', StaticFiles(directory=ROOT / 'static'), name='static')
 
 
@@ -207,6 +209,47 @@ def home():
         revision = blake2s((static / filename).read_bytes(), digest_size=8).hexdigest()
         page = page.replace(f'/static/{filename}"', f'/static/{filename}?v={revision}"')
     return HTMLResponse(page, headers={'Cache-Control': 'no-cache'})
+
+
+@app.get('/docs', include_in_schema=False)
+def api_docs(request: Request):
+    swagger = get_swagger_ui_html(
+        openapi_url=request.url_for('openapi').path,
+        title=f'{app.title} · API docs',
+    )
+    home_url = escape(request.url_for('home').path, quote=True)
+    header = f'''
+    <nav class="textbook-docs" aria-label="Chat navigation">
+        <a href="{home_url}"><span aria-hidden="true">←</span>Back to chatbot</a>
+    </nav>
+    '''
+    style = '''
+    <style>
+    .swagger-ui .info { margin-top: 30px; }
+    .swagger-ui .info .title { padding-inline-end: 190px; }
+    .textbook-docs {
+        box-sizing: border-box; position: absolute; inset: 30px 0 auto; z-index: 1;
+        max-width: 1460px; margin-inline: auto; padding-inline: 20px;
+        display: flex; justify-content: end; pointer-events: none;
+    }
+    .textbook-docs a {
+        display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px;
+        border-radius: 24px; background: #dfe9f8; color: #203957; text-decoration: none;
+        font: 600 14px/1.4 system-ui, sans-serif;
+        white-space: nowrap; pointer-events: auto;
+    }
+    .textbook-docs a:hover { background: #cfdef2; }
+    .textbook-docs a:focus-visible { outline: 2px solid #385e87; outline-offset: 3px; }
+    .textbook-docs a span { font-size: 18px; line-height: 1; }
+    @media (max-width: 520px) {
+        .textbook-docs { position: static; padding-top: 12px; }
+        .swagger-ui .info { margin-top: 12px; }
+        .swagger-ui .info .title { padding-inline-end: 0; }
+    }
+    </style>
+    '''
+    page = swagger.body.decode('utf-8').replace('</head>', f'{style}</head>', 1)
+    return HTMLResponse(page.replace('<body>', f'<body>{header}', 1))
 
 
 @app.get('/textbook', include_in_schema=False)

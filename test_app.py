@@ -99,6 +99,13 @@ class ApiTests(IsolatedAsyncioTestCase):
         for path in ('/', '/docs', '/static/styles.css', '/static/chat.js', '/static/book.svg'):
             self.assertEqual((await self.client.get(path)).status_code, 200)
 
+    async def test_api_docs_link_to_chat(self):
+        docs = await self.client.get('/docs')
+        self.assertIn('href="/"><span aria-hidden="true">←</span>Back to chatbot</a>', docs.text)
+        self.assertIn('id="swagger-ui"', docs.text)
+        schema = await self.client.get('/openapi.json')
+        self.assertIn('post', schema.json()['paths']['/ask'])
+
     async def test_chat_page_uses_versioned_assets(self):
         page = await self.client.get('/')
         self.assertEqual(page.headers['cache-control'], 'no-cache')
